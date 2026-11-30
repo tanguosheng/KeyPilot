@@ -1,0 +1,26 @@
+name: 功能建议
+description: 为 KeyPilot 提出新功能或体验改进想法
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / 痛点
+      description: 描述你希望解决的问题或日常使用场景。
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望方案
+      description: 你希望 KeyPilot 提供怎样的交互或功能？
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 其他参考或补充（可选）
+      description: 是否有类似软件的交互可参考，或其他补充说明？

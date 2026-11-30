@@ -1,0 +1,69 @@
+name: Bug 报告
+description: 反馈 KeyPilot 使用中的异常或错误
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈！请尽量补充以下环境与复现信息，帮助更快定位问题。
+
+  - type: input
+    id: version
+    attributes:
+      label: KeyPilot 版本
+      description: 可在「应用程序 › KeyPilot › 显示简介」或安装包文件名查看
+      placeholder: 例如 0.0.1
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本
+      placeholder: 例如 macOS 15.2
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: 芯片架构
+      options:
+        - Apple Silicon (M 系列)
+        - Intel (x86_64)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: permissions
+    attributes:
+      label: 权限状态
+      description: 请勾选当前已在「系统设置 › 隐私与安全性」中授予的权限
+      options:
+        - label: 已开启「辅助功能」权限
+        - label: 已开启「自动化 › 访达」权限
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么，以及你原本期望的行为。
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开设置窗口并配置快捷键 ...
+        2. 按下 ...
+        3. 实际发生了 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息（可选）
+      description: 例如是否同时开启了台前调度、其他快捷键工具，或相关截图。

@@ -3,21 +3,21 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>FinderHotKey</string>
+	<string>KeyPilot</string>
 	<key>CFBundleExecutable</key>
-	<string>FinderHotKey</string>
+	<string>KeyPilot</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.tgs.finderhotkey</string>
+	<string>local.tgs.keypilot</string>
 	<key>CFBundleName</key>
-	<string>FinderHotKey</string>
+	<string>KeyPilot</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>5.13</string>
+	<string>0.0.1</string>
 	<key>CFBundleVersion</key>
-	<string>28</string>
+	<string>1</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>12.0</string>
 	<key>LSUIElement</key>

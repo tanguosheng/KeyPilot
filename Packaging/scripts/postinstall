@@ -1,10 +1,10 @@
 #!/bin/sh
-# Installs a per-user LaunchAgent so FinderHotKey starts at login. The agent is
+# Installs a per-user LaunchAgent so KeyPilot starts at login. The agent is
 # configured to relaunch only after a crash, not after the user chooses Quit.
 set -e
 
-LABEL="local.tgs.finderhotkey"
-APP="/Applications/FinderHotKey.app"
+LABEL="local.tgs.keypilot"
+APP="/Applications/KeyPilot.app"
 
 # The Installer runs as root; find the user actually logged in at the console.
 CONSOLE_USER=$(stat -f '%Su' /dev/console 2>/dev/null || true)
@@ -20,9 +20,9 @@ if [ -z "$USER_HOME" ] || [ ! -d "$USER_HOME" ]; then
 fi
 
 # Never create an agent that points at a missing binary.
-if [ ! -x "$APP/Contents/MacOS/FinderHotKey" ]; then
+if [ ! -x "$APP/Contents/MacOS/KeyPilot" ]; then
     FOUND=$(/usr/bin/mdfind -onlyin /Applications "kMDItemCFBundleIdentifier == '$LABEL'" 2>/dev/null | head -n 1)
-    if [ -n "$FOUND" ] && [ -x "$FOUND/Contents/MacOS/FinderHotKey" ]; then
+    if [ -n "$FOUND" ] && [ -x "$FOUND/Contents/MacOS/KeyPilot" ]; then
         APP="$FOUND"
     else
         exit 0
@@ -37,15 +37,16 @@ xattr -dr com.apple.quarantine "$APP" >/dev/null 2>&1 || true
 
 mkdir -p "$LA_DIR"
 
-# Remove stale agents left by earlier builds under a different identifier.
-# Their preferences are carried over once, then the old domain is deleted.
+# Remove stale agents left by earlier builds (including FinderHotKey) under a
+# different identifier. Their preferences are carried over once, then the old
+# domain is deleted.
 for OLD_PLIST in "$LA_DIR"/*.plist; do
     [ -f "$OLD_PLIST" ] || continue
     [ "$OLD_PLIST" = "$PLIST" ] && continue
 
     PROGRAM=$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:0" "$OLD_PLIST" 2>/dev/null || true)
     case "$PROGRAM" in
-        *FinderHotKey.app/Contents/MacOS/FinderHotKey) ;;
+        *KeyPilot.app/Contents/MacOS/KeyPilot|*FinderHotKey.app/Contents/MacOS/FinderHotKey) ;;
         *) continue ;;
     esac
 
@@ -76,7 +77,7 @@ cat > "$PLIST" <<EOF
 	<string>$LABEL</string>
 	<key>ProgramArguments</key>
 	<array>
-		<string>$APP/Contents/MacOS/FinderHotKey</string>
+		<string>$APP/Contents/MacOS/KeyPilot</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
@@ -98,8 +99,9 @@ EOF
 chown "$CONSOLE_USER":"$USER_GROUP" "$PLIST"
 chmod 644 "$PLIST"
 
-# Stop any running instance, including one started manually.
-launchctl asuser "$UID_NUM" /usr/bin/pkill -f "$APP/Contents/MacOS/FinderHotKey" >/dev/null 2>&1 || true
+# Stop any running instance (including previous FinderHotKey instances).
+launchctl asuser "$UID_NUM" /usr/bin/pkill -f "$APP/Contents/MacOS/KeyPilot" >/dev/null 2>&1 || true
+launchctl asuser "$UID_NUM" /usr/bin/pkill -f "FinderHotKey.app/Contents/MacOS/FinderHotKey" >/dev/null 2>&1 || true
 
 # Start fresh: stop the old job, clear the stale grant (ad-hoc signatures bind
 # the permission to the binary's cdhash), then load the new agent.
@@ -108,7 +110,7 @@ launchctl asuser "$UID_NUM" /usr/bin/tccutil reset Accessibility "$LABEL" >/dev/
 launchctl asuser "$UID_NUM" launchctl bootstrap "gui/$UID_NUM" "$PLIST" >/dev/null 2>&1 || true
 
 # Drop receipts from older package identifiers so only one record remains.
-for RECEIPT in $(/usr/sbin/pkgutil --pkgs 2>/dev/null | grep -i 'finderhotkey' || true); do
+for RECEIPT in $(/usr/sbin/pkgutil --pkgs 2>/dev/null | grep -iE 'keypilot|finderhotkey' || true); do
     [ "$RECEIPT" = "$LABEL.pkg" ] && continue
     /usr/sbin/pkgutil --forget "$RECEIPT" >/dev/null 2>&1 || true
 done

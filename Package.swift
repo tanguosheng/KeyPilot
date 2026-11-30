@@ -2,17 +2,17 @@
 import PackageDescription
 
 let package = Package(
-    name: "FinderHotKey",
+    name: "KeyPilot",
     platforms: [
         .macOS(.v12)
     ],
     products: [
-        .executable(name: "FinderHotKey", targets: ["FinderHotKey"])
+        .executable(name: "KeyPilot", targets: ["KeyPilot"])
     ],
     targets: [
         .executableTarget(
-            name: "FinderHotKey",
-            path: "Sources/FinderHotKey"
+            name: "KeyPilot",
+            path: "Sources/KeyPilot"
         )
     ]
 )
