@@ -2050,16 +2050,11 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         scrollView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         scrollView.heightAnchor.constraint(greaterThanOrEqualToConstant: 185).isActive = true
 
-        let emptyLabel = NSTextField(labelWithString: "还没有添加应用，点击右上角“+ 添加应用…”选择任意软件。")
+        let emptyLabel = NSTextField(labelWithString: "还没有添加其他应用，点击右上角“+ 添加应用…”选择任意软件。")
         emptyLabel.font = .systemFont(ofSize: 12)
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
-        scrollView.addSubview(emptyLabel)
-        NSLayoutConstraint.activate([
-            emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
-            emptyLabel.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-        ])
         self.customAppsEmptyLabel = emptyLabel
 
         let hint = NSTextField(wrappingLabelWithString:
@@ -2169,11 +2164,21 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         listStack.addArrangedSubview(systemRow)
         systemRow.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
 
-        customAppsEmptyLabel?.isHidden = !pendingCustomApps.isEmpty
-        for (index, item) in pendingCustomApps.enumerated() {
-            let row = makeCustomAppRow(for: item, index: index)
-            listStack.addArrangedSubview(row)
-            row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+        if pendingCustomApps.isEmpty {
+            if let emptyLabel = customAppsEmptyLabel {
+                emptyLabel.isHidden = false
+                listStack.setCustomSpacing(24, after: systemRow)
+                listStack.addArrangedSubview(emptyLabel)
+                emptyLabel.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+            }
+        } else {
+            listStack.setCustomSpacing(8, after: systemRow)
+            customAppsEmptyLabel?.isHidden = true
+            for (index, item) in pendingCustomApps.enumerated() {
+                let row = makeCustomAppRow(for: item, index: index)
+                listStack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+            }
         }
     }
 
