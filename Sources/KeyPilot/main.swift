@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 // MARK: - Helpers
 
 private let hotKeySignature: FourCharCode = 0x4B504C54 // 'KPLT'
+/// Sentinel keyCode for a modifier-only trigger (e.g. holding Command alone).
+private let modifierOnlyKeyCode: UInt32 = UInt32.max
 
 private enum HotKeyID: UInt32, CaseIterable {
     case openFinder = 1
@@ -18,6 +20,7 @@ private enum HotKeyID: UInt32, CaseIterable {
     case musicVolumeUp = 8
     case musicVolumeDown = 9
     case musicMute = 10
+    case radialLauncher = 11
 
     static let systemCases: [HotKeyID] = [.openFinder, .minimizeFrontWindow, .toggleDesktop]
     static let musicCases: [HotKeyID] = [
@@ -41,6 +44,7 @@ private enum HotKeyID: UInt32, CaseIterable {
         case .musicVolumeUp: return "音量增大"
         case .musicVolumeDown: return "音量减小"
         case .musicMute: return "静音 / 取消静音"
+        case .radialLauncher: return "打开应用圆盘"
         }
     }
 
@@ -56,6 +60,7 @@ private enum HotKeyID: UInt32, CaseIterable {
         case .musicVolumeUp: return UInt32(kVK_UpArrow)
         case .musicVolumeDown: return UInt32(kVK_DownArrow)
         case .musicMute: return UInt32(kVK_ANSI_M)
+        case .radialLauncher: return modifierOnlyKeyCode
         }
     }
 
@@ -64,7 +69,8 @@ private enum HotKeyID: UInt32, CaseIterable {
         case .openFinder, .minimizeFrontWindow, .toggleDesktop:
             return UInt32(cmdKey)
         case .musicPlayPause, .musicPreviousTrack, .musicNextTrack,
-             .openSystemSettings, .musicVolumeUp, .musicVolumeDown, .musicMute:
+             .openSystemSettings, .musicVolumeUp, .musicVolumeDown, .musicMute,
+             .radialLauncher:
             return UInt32(optionKey)
         }
     }
@@ -134,6 +140,83 @@ private enum CustomAppHotKeyStore {
     static func save(_ items: [CustomAppHotKey]) {
         guard let data = try? JSONEncoder().encode(items) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
+    }
+}
+
+private struct RadialAppItem: Codable, Equatable {
+    let id: String
+    var appName: String
+    var appPath: String
+    var bundleIdentifier: String?
+}
+
+private enum RadialTriggerMode: String, CaseIterable {
+    case toggle = "toggle"
+    case hold = "hold"
+
+    var title: String {
+        switch self {
+        case .toggle: return "按一下打开 / 关闭"
+        case .hold: return "按住打开，松开收起"
+        }
+    }
+}
+
+private enum RadialPositionMode: String, CaseIterable {
+    case followMouse = "followMouse"
+    case screenCenter = "screenCenter"
+
+    var title: String {
+        switch self {
+        case .followMouse: return "跟随鼠标指针"
+        case .screenCenter: return "固定在屏幕中央"
+        }
+    }
+}
+
+private enum RadialAppStore {
+    private static let storageKey = "radialLauncherApps"
+
+    static func load() -> [RadialAppItem] {
+        if let data = UserDefaults.standard.data(forKey: storageKey),
+           let items = try? JSONDecoder().decode([RadialAppItem].self, from: data) {
+            return items
+        }
+        if UserDefaults.standard.object(forKey: storageKey) != nil {
+            return []
+        }
+        return defaultApps()
+    }
+
+    static func save(_ items: [RadialAppItem]) {
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        UserDefaults.standard.set(data, forKey: storageKey)
+    }
+
+    /// Seed the palette with a handful of built-in macOS apps on first run so
+    /// the wheel is immediately usable before the user customizes it.
+    private static func defaultApps() -> [RadialAppItem] {
+        let bundleIDs = [
+            "com.apple.finder",
+            "com.apple.Safari",
+            "com.apple.Terminal",
+            "com.apple.Notes",
+            "com.apple.calculator",
+            "com.apple.systempreferences",
+        ]
+        var items: [RadialAppItem] = []
+        for bundleID in bundleIDs {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+                continue
+            }
+            let path = url.path
+            let name = FileManager.default.displayName(atPath: path)
+            items.append(RadialAppItem(id: UUID().uuidString,
+                                       appName: name,
+                                       appPath: path,
+                                       bundleIdentifier: bundleID))
+        }
+        return items
     }
 }
 
@@ -263,6 +346,70 @@ private enum AppSettings {
     static func setUnminimizeActivatedApp(_ enabled: Bool) {
         UserDefaults.standard.set(enabled, forKey: unminimizeActivatedAppKey)
     }
+
+    private static let radialTriggerModeKey = "radial.triggerMode"
+    private static let radialLaunchOnReleaseKey = "radial.launchOnRelease"
+    private static let radialPositionModeKey = "radial.positionMode"
+    private static let radialBackgroundColorKey = "radial.backgroundColor"
+    private static let radialHoldDelayKey = "radial.holdDelayMilliseconds"
+
+    static let defaultRadialBackgroundColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.22)
+    static let defaultRadialHoldDelayMilliseconds = 250
+
+    static var radialTriggerMode: RadialTriggerMode {
+        guard let raw = UserDefaults.standard.string(forKey: radialTriggerModeKey),
+              let mode = RadialTriggerMode(rawValue: raw) else {
+            return .hold
+        }
+        return mode
+    }
+
+    static func setRadialTriggerMode(_ mode: RadialTriggerMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: radialTriggerModeKey)
+    }
+
+    /// In hold mode, releasing the shortcut while hovering an app launches it.
+    static var radialLaunchOnRelease: Bool {
+        guard let number = UserDefaults.standard.object(forKey: radialLaunchOnReleaseKey) as? NSNumber else {
+            return false
+        }
+        return number.boolValue
+    }
+
+    static func setRadialLaunchOnRelease(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: radialLaunchOnReleaseKey)
+    }
+
+    static var radialPositionMode: RadialPositionMode {
+        guard let raw = UserDefaults.standard.string(forKey: radialPositionModeKey),
+              let mode = RadialPositionMode(rawValue: raw) else {
+            return .screenCenter
+        }
+        return mode
+    }
+
+    static func setRadialPositionMode(_ mode: RadialPositionMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: radialPositionModeKey)
+    }
+
+    static var radialBackgroundColor: NSColor {
+        storedColor(forKey: radialBackgroundColorKey, fallback: defaultRadialBackgroundColor)
+    }
+
+    static func setRadialBackgroundColor(_ color: NSColor) {
+        store(color, forKey: radialBackgroundColorKey)
+    }
+
+    static var radialHoldDelayMilliseconds: Int {
+        guard let number = UserDefaults.standard.object(forKey: radialHoldDelayKey) as? NSNumber else {
+            return defaultRadialHoldDelayMilliseconds
+        }
+        return min(2000, max(0, number.intValue))
+    }
+
+    static func setRadialHoldDelayMilliseconds(_ value: Int) {
+        UserDefaults.standard.set(min(2000, max(0, value)), forKey: radialHoldDelayKey)
+    }
 }
 
 private var hotKeyRefs: [EventHotKeyRef] = []
@@ -360,13 +507,19 @@ private func modifierSymbols(_ modifiers: UInt32) -> String {
 }
 
 private func shortcutDescription(keyCode: UInt32, modifiers: UInt32) -> String {
-    modifierSymbols(modifiers) + keyName(for: keyCode)
+    if keyCode == modifierOnlyKeyCode {
+        return modifierSymbols(modifiers)
+    }
+    return modifierSymbols(modifiers) + keyName(for: keyCode)
 }
 
 /// Shortcut label for the trigger hint: modifier glyphs and the key rendered in
 /// one font, so the whole string stays visually even.
 private func shortcutHUDText(keyCode: UInt32, modifiers: UInt32) -> String {
     let symbols = modifierSymbols(modifiers)
+    if keyCode == modifierOnlyKeyCode {
+        return symbols
+    }
     let key = keyName(for: keyCode)
     return symbols.isEmpty ? key : "\(symbols) \(key)"
 }
@@ -449,11 +602,47 @@ private func openSystemSettings() {
 }
 
 private func openCustomApp(_ item: CustomAppHotKey) {
+    openApplication(path: item.appPath, bundleIdentifier: item.bundleIdentifier)
+}
+
+private func openRadialApp(_ item: RadialAppItem) {
+    openApplication(path: item.appPath, bundleIdentifier: item.bundleIdentifier)
+}
+
+private let appLaunchUnminimizeQueue = DispatchQueue(label: "local.tgs.keypilot.launchunminimize", qos: .userInitiated)
+
+private func restoreMinimizedWindows(pid: pid_t) {
+    guard isTrusted() else { return }
+    let appElement = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(appElement, 1.0)
+    guard let windows = copyAttribute(appElement, kAXWindowsAttribute as String) as? [AXUIElement],
+          !windows.isEmpty else { return }
+
+    var visibleCount = 0
+    var minimized: [AXUIElement] = []
+    for window in windows {
+        if isMinimized(window) {
+            minimized.append(window)
+        } else {
+            visibleCount += 1
+        }
+    }
+    guard visibleCount == 0, !minimized.isEmpty else { return }
+    for window in minimized {
+        AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+    }
+    if let first = minimized.first {
+        AXUIElementPerformAction(first, kAXRaiseAction as CFString)
+        AXUIElementSetAttributeValue(first, kAXMainAttribute as CFString, kCFBooleanTrue)
+    }
+}
+
+private func openApplication(path: String, bundleIdentifier: String?) {
     DispatchQueue.main.async {
         let targetURL: URL?
-        if FileManager.default.fileExists(atPath: item.appPath) {
-            targetURL = URL(fileURLWithPath: item.appPath)
-        } else if let bundleID = item.bundleIdentifier {
+        if FileManager.default.fileExists(atPath: path) {
+            targetURL = URL(fileURLWithPath: path)
+        } else if let bundleID = bundleIdentifier {
             targetURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
         } else {
             targetURL = nil
@@ -461,7 +650,17 @@ private func openCustomApp(_ item: CustomAppHotKey) {
         guard let url = targetURL else { return }
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
+        NSWorkspace.shared.openApplication(at: url, configuration: config) { runningApp, _ in
+            guard let app = runningApp else { return }
+            if app.isHidden {
+                app.unhide()
+            }
+            app.activate(options: [.activateIgnoringOtherApps])
+            let pid = app.processIdentifier
+            appLaunchUnminimizeQueue.asyncAfter(deadline: .now() + 0.08) {
+                restoreMinimizedWindows(pid: pid)
+            }
+        }
     }
 }
 
@@ -1258,13 +1457,20 @@ private func hotKeyHandler(_ callRef: EventHandlerCallRef?,
         // The release event re-arms the gate; only a fresh press runs the action.
         if GetEventKind(event) == UInt32(kEventHotKeyReleased) {
             repeatGate(for: id).rearm()
+            if id == .radialLauncher && AppSettings.radialTriggerMode == .hold {
+                DispatchQueue.main.async {
+                    radialLauncherController.handleHotKeyReleased()
+                }
+            }
             return noErr
         }
         // A held key keeps producing events; only the first one counts.
         guard repeatGate(for: id).consume(keyCode: HotKeySettings.keyCode(id)) else {
             return noErr
         }
-        showHotKeyToast(id)
+        if id != .radialLauncher {
+            showHotKeyToast(id)
+        }
         switch id {
         case .openFinder:
             openFinder()
@@ -1286,6 +1492,19 @@ private func hotKeyHandler(_ callRef: EventHandlerCallRef?,
             sendMediaKey(.volumeDown)
         case .musicMute:
             sendMediaKey(.mute)
+        case .radialLauncher:
+            let mode = AppSettings.radialTriggerMode
+            let keyCode = HotKeySettings.keyCode(.radialLauncher)
+            let modifiers = HotKeySettings.modifiers(.radialLauncher)
+            DispatchQueue.main.async {
+                if mode == .hold {
+                    radialLauncherController.showAtMouseLocation(holdMode: true,
+                                                                 keyCode: keyCode,
+                                                                 modifiers: modifiers)
+                } else {
+                    radialLauncherController.toggleAtMouseLocation()
+                }
+            }
         }
         return noErr
     }
@@ -1334,7 +1553,148 @@ private func installHotKeyHandler() {
                         nil)
 }
 
+/// Detects holding a single modifier key (such as Command) alone for a brief
+/// threshold to open the radial palette, and dismisses (or launches) on release.
+/// Any other key press, extra modifier, or mouse click before the threshold
+/// cancels the pending hold so normal shortcuts like ⌘C / ⌘Tab / ⌘Click stay unaffected.
+private final class RadialModifierHoldMonitor {
+    private var targetModifier: UInt32 = 0
+    private var globalMonitor: Any?
+    private var localMonitor: Any?
+    private var pendingShowWork: DispatchWorkItem?
+    private var isHolding = false
+    private var triggeredForCurrentHold = false
+    private var cancelledForCurrentHold = false
+
+    func configure(enabled: Bool, modifier: UInt32) {
+        stop()
+        guard enabled, modifier != 0 else { return }
+        targetModifier = modifier
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            DispatchQueue.main.async {
+                self?.handle(event)
+            }
+        }
+        localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            self?.handle(event)
+            return event
+        }
+    }
+
+    func stop() {
+        pendingShowWork?.cancel()
+        pendingShowWork = nil
+        isHolding = false
+        triggeredForCurrentHold = false
+        cancelledForCurrentHold = false
+        targetModifier = 0
+        if let m = globalMonitor {
+            NSEvent.removeMonitor(m)
+            globalMonitor = nil
+        }
+        if let m = localMonitor {
+            NSEvent.removeMonitor(m)
+            localMonitor = nil
+        }
+    }
+
+    private func targetFlag() -> NSEvent.ModifierFlags {
+        if targetModifier & UInt32(cmdKey) != 0 { return .command }
+        if targetModifier & UInt32(optionKey) != 0 { return .option }
+        if targetModifier & UInt32(controlKey) != 0 { return .control }
+        if targetModifier & UInt32(shiftKey) != 0 { return .shift }
+        return []
+    }
+
+    private func handle(_ event: NSEvent) {
+        let target = targetFlag()
+        guard !target.isEmpty else { return }
+
+        if event.type != .flagsChanged {
+            if event.type == .keyDown {
+                if triggeredForCurrentHold {
+                    triggeredForCurrentHold = false
+                    cancelPendingHold()
+                    radialLauncherController.dismiss(animated: true)
+                } else if isHolding {
+                    cancelPendingHold()
+                }
+            } else if isHolding && !triggeredForCurrentHold {
+                // Mouse click before the palette opened cancels the pending hold.
+                cancelPendingHold()
+            }
+            return
+        }
+
+        let active = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let targetDown = active.contains(target)
+        let onlyTargetDown = (active == target)
+
+        if onlyTargetDown {
+            guard !isHolding, !cancelledForCurrentHold else { return }
+            isHolding = true
+            triggeredForCurrentHold = false
+            pendingShowWork?.cancel()
+            if AppSettings.radialTriggerMode == .hold {
+                let modifier = targetModifier
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self = self, self.isHolding, !self.cancelledForCurrentHold else { return }
+                    let liveActive = NSEvent.modifierFlags.intersection([.command, .option, .control, .shift])
+                    guard liveActive == target else {
+                        self.cancelPendingHold()
+                        return
+                    }
+                    self.triggeredForCurrentHold = true
+                    radialLauncherController.showAtMouseLocation(holdMode: true,
+                                                                 keyCode: modifierOnlyKeyCode,
+                                                                 modifiers: modifier)
+                }
+                pendingShowWork = work
+                let delay = Double(AppSettings.radialHoldDelayMilliseconds) / 1000.0
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            }
+        } else if !targetDown {
+            // Target modifier was released.
+            let wasHolding = isHolding
+            let wasTriggered = triggeredForCurrentHold
+            let wasCancelled = cancelledForCurrentHold
+            pendingShowWork?.cancel()
+            pendingShowWork = nil
+            isHolding = false
+            triggeredForCurrentHold = false
+            cancelledForCurrentHold = false
+            if AppSettings.radialTriggerMode == .hold {
+                if wasTriggered {
+                    radialLauncherController.handleHotKeyReleased()
+                }
+            } else if wasHolding && !wasCancelled {
+                radialLauncherController.toggleAtMouseLocation()
+            }
+        } else {
+            // Another modifier was added while holding target (e.g. ⌘⇧).
+            if triggeredForCurrentHold {
+                triggeredForCurrentHold = false
+                cancelPendingHold()
+                radialLauncherController.dismiss(animated: true)
+            } else if isHolding {
+                cancelPendingHold()
+            }
+        }
+    }
+
+    private func cancelPendingHold() {
+        pendingShowWork?.cancel()
+        pendingShowWork = nil
+        isHolding = false
+        cancelledForCurrentHold = true
+    }
+}
+
+private let radialModifierHoldMonitor = RadialModifierHoldMonitor()
+
 private func unregisterHotKeys() {
+    radialModifierHoldMonitor.stop()
     for ref in hotKeyRefs {
         UnregisterEventHotKey(ref)
     }
@@ -1351,10 +1711,16 @@ private func applyHotKeys() -> [String] {
     unregisterHotKeys()
     var failures: [String] = []
     for id in HotKeyID.allCases where HotKeySettings.isEnabled(id) {
+        let keyCode = HotKeySettings.keyCode(id)
+        let modifiers = HotKeySettings.modifiers(id)
+        if id == .radialLauncher && keyCode == modifierOnlyKeyCode {
+            radialModifierHoldMonitor.configure(enabled: true, modifier: modifiers)
+            continue
+        }
         var ref: EventHotKeyRef?
         let hotKeyID = EventHotKeyID(signature: hotKeySignature, id: id.rawValue)
-        let status = RegisterEventHotKey(HotKeySettings.keyCode(id),
-                                         HotKeySettings.modifiers(id),
+        let status = RegisterEventHotKey(keyCode,
+                                         modifiers,
                                          hotKeyID,
                                          GetApplicationEventTarget(),
                                          0,
@@ -1428,12 +1794,14 @@ private final class ShortcutRecorderView: NSView {
     var hasShortcut = true {
         didSet { needsDisplay = true }
     }
+    var allowsModifierOnly = false
     var onBeginRecording: (() -> Void)?
     var onCommit: ((UInt32, UInt32) -> Bool)?
     var onCancel: (() -> Void)?
 
     private(set) var isRecording = false
     private var keyMonitor: Any?
+    private var pendingSoloModifier: UInt32?
 
     init(keyCode: UInt32, modifiers: UInt32) {
         self.keyCode = keyCode
@@ -1483,6 +1851,7 @@ private final class ShortcutRecorderView: NSView {
     private func beginRecording() {
         guard !isRecording else { return }
         isRecording = true
+        pendingSoloModifier = nil
         needsDisplay = true
         installKeyMonitor()
         onBeginRecording?()
@@ -1500,19 +1869,60 @@ private final class ShortcutRecorderView: NSView {
     private func stopRecording() {
         removeKeyMonitor()
         isRecording = false
+        pendingSoloModifier = nil
         needsDisplay = true
     }
 
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+        let mask: NSEvent.EventTypeMask = allowsModifierOnly ? [.keyDown, .flagsChanged] : [.keyDown]
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             guard let self = self, self.isRecording else { return event }
             // Ignore keys aimed at another window (for example an alert sheet).
             if let eventWindow = event.window, eventWindow !== self.window {
                 return event
             }
+            if event.type == .flagsChanged {
+                return self.recordFlagsChanged(event) ? nil : event
+            }
+            self.pendingSoloModifier = nil
             return self.record(event) ? nil : event
         }
+    }
+
+    private func recordFlagsChanged(_ event: NSEvent) -> Bool {
+        guard isRecording, allowsModifierOnly else { return false }
+        let active = event.modifierFlags
+            .intersection(.deviceIndependentFlagsMask)
+            .intersection([.command, .option, .control, .shift])
+
+        if active.isEmpty {
+            if let solo = pendingSoloModifier {
+                pendingSoloModifier = nil
+                guard onCommit?(modifierOnlyKeyCode, solo) ?? false else { return true }
+                self.keyCode = modifierOnlyKeyCode
+                self.modifiers = solo
+                self.hasShortcut = true
+                finish(commit: true)
+                return true
+            }
+            return false
+        }
+
+        // Track a single modifier key held cleanly by itself.
+        if active == .command {
+            pendingSoloModifier = UInt32(cmdKey)
+        } else if active == .option {
+            pendingSoloModifier = UInt32(optionKey)
+        } else if active == .control {
+            pendingSoloModifier = UInt32(controlKey)
+        } else if active == .shift {
+            pendingSoloModifier = UInt32(shiftKey)
+        } else {
+            // Multiple modifiers pressed together -> user is typing a combo.
+            pendingSoloModifier = nil
+        }
+        return false
     }
 
     private func removeKeyMonitor() {
@@ -1676,6 +2086,334 @@ private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
+private struct DiscoveredApp {
+    let appName: String
+    let appPath: String
+    let bundleIdentifier: String?
+    let isAlreadyAdded: Bool
+}
+
+private final class RadialAppPickerSheetController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    private let sheetWindow: NSWindow
+    private let searchField = NSSearchField()
+    private let tableView = NSTableView()
+    private let countLabel = NSTextField(labelWithString: "")
+    private let addButton: NSButton
+
+    private let allApps: [DiscoveredApp]
+    private var filteredApps: [DiscoveredApp] = []
+    private var selectedPaths: Set<String> = []
+    private var iconCache: [String: NSImage] = [:]
+
+    private let onConfirm: ([DiscoveredApp]) -> Void
+    private let onBrowseFiles: () -> Void
+    private weak var parentWindow: NSWindow?
+
+    init(existingPaths: Set<String>,
+         onConfirm: @escaping ([DiscoveredApp]) -> Void,
+         onBrowseFiles: @escaping () -> Void) {
+        self.allApps = Self.discoverInstalledApps(existingPaths: existingPaths)
+        self.filteredApps = self.allApps
+        self.onConfirm = onConfirm
+        self.onBrowseFiles = onBrowseFiles
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 460),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "添加圆盘应用"
+        self.sheetWindow = window
+        self.addButton = NSButton(title: "添加", target: nil, action: nil)
+        super.init()
+
+        addButton.target = self
+        addButton.action = #selector(confirmSelection)
+        addButton.bezelStyle = .rounded
+        addButton.keyEquivalent = "\r"
+        addButton.isEnabled = false
+
+        buildUI()
+        updateCountLabel()
+    }
+
+    func present(on parent: NSWindow) {
+        parentWindow = parent
+        parent.beginSheet(sheetWindow, completionHandler: nil)
+        sheetWindow.makeFirstResponder(searchField)
+    }
+
+    private func buildUI() {
+        guard let content = sheetWindow.contentView else { return }
+
+        let titleLabel = NSTextField(labelWithString: "勾选要添加到应用圆盘的应用（可多选）")
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        searchField.placeholderString = "搜索应用名称…"
+        searchField.delegate = self
+        searchField.translatesAutoresizingMaskIntoConstraints = false
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("AppColumn"))
+        column.resizingMask = .autoresizingMask
+        tableView.addTableColumn(column)
+        tableView.headerView = nil
+        tableView.rowHeight = 32
+        tableView.selectionHighlightStyle = .none
+        tableView.usesAlternatingRowBackgroundColors = false
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.target = self
+        tableView.action = #selector(tableRowClicked)
+
+        let scrollView = NSScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.borderType = .bezelBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.documentView = tableView
+
+        let browseButton = NSButton(title: "浏览其他位置…", target: self, action: #selector(browseFiles))
+        browseButton.bezelStyle = .rounded
+        browseButton.toolTip = "从任意目录选择 .app 应用（按住 ⌘ 或 ⇧ 可多选）"
+
+        countLabel.font = .systemFont(ofSize: 12)
+        countLabel.textColor = .secondaryLabelColor
+        countLabel.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        let cancelButton = NSButton(title: "取消", target: self, action: #selector(cancel))
+        cancelButton.bezelStyle = .rounded
+        cancelButton.keyEquivalent = "\u{1b}"
+
+        let bottomBar = NSStackView(views: [browseButton, spacer, countLabel, cancelButton, addButton])
+        bottomBar.translatesAutoresizingMaskIntoConstraints = false
+        bottomBar.orientation = .horizontal
+        bottomBar.alignment = .centerY
+        bottomBar.spacing = 8
+
+        content.addSubview(titleLabel)
+        content.addSubview(searchField)
+        content.addSubview(scrollView)
+        content.addSubview(bottomBar)
+
+        NSLayoutConstraint.activate([
+            titleLabel.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
+            titleLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            titleLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
+
+            searchField.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 10),
+            searchField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            searchField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
+
+            scrollView.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
+            scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
+            scrollView.bottomAnchor.constraint(equalTo: bottomBar.topAnchor, constant: -14),
+
+            bottomBar.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 18),
+            bottomBar.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -18),
+            bottomBar.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16),
+        ])
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        let query = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if query.isEmpty {
+            filteredApps = allApps
+        } else {
+            filteredApps = allApps.filter {
+                $0.appName.localizedCaseInsensitiveContains(query)
+                    || ($0.bundleIdentifier?.localizedCaseInsensitiveContains(query) ?? false)
+            }
+        }
+        tableView.reloadData()
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        filteredApps.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard filteredApps.indices.contains(row) else { return nil }
+        let app = filteredApps[row]
+
+        let cell = NSView()
+
+        let checkbox = NSButton(checkboxWithTitle: "", target: self, action: #selector(toggleCheckbox(_:)))
+        checkbox.translatesAutoresizingMaskIntoConstraints = false
+        checkbox.tag = row
+        if app.isAlreadyAdded {
+            checkbox.state = .on
+            checkbox.isEnabled = false
+        } else {
+            checkbox.state = selectedPaths.contains(app.appPath) ? .on : .off
+            checkbox.isEnabled = true
+        }
+
+        let icon: NSImage
+        if let cached = iconCache[app.appPath] {
+            icon = cached
+        } else {
+            let loaded = NSWorkspace.shared.icon(forFile: app.appPath)
+            loaded.size = NSSize(width: 20, height: 20)
+            iconCache[app.appPath] = loaded
+            icon = loaded
+        }
+        let iconView = NSImageView(image: icon)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+
+        let nameLabel = NSTextField(labelWithString: app.appName)
+        nameLabel.font = .systemFont(ofSize: 13)
+        nameLabel.textColor = app.isAlreadyAdded ? .secondaryLabelColor : .labelColor
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.translatesAutoresizingMaskIntoConstraints = false
+
+        cell.addSubview(checkbox)
+        cell.addSubview(iconView)
+        cell.addSubview(nameLabel)
+
+        var constraints: [NSLayoutConstraint] = [
+            checkbox.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 8),
+            checkbox.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+
+            iconView.leadingAnchor.constraint(equalTo: checkbox.trailingAnchor, constant: 4),
+            iconView.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 20),
+            iconView.heightAnchor.constraint(equalToConstant: 20),
+
+            nameLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 8),
+            nameLabel.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ]
+
+        if app.isAlreadyAdded {
+            let badge = NSTextField(labelWithString: "已添加")
+            badge.font = .systemFont(ofSize: 11)
+            badge.textColor = .tertiaryLabelColor
+            badge.translatesAutoresizingMaskIntoConstraints = false
+            badge.setContentHuggingPriority(.required, for: .horizontal)
+            cell.addSubview(badge)
+            constraints.append(contentsOf: [
+                badge.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -10),
+                badge.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: badge.leadingAnchor, constant: -8),
+            ])
+        } else {
+            constraints.append(nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -10))
+        }
+
+        NSLayoutConstraint.activate(constraints)
+        return cell
+    }
+
+    @objc private func toggleCheckbox(_ sender: NSButton) {
+        toggleApp(at: sender.tag)
+    }
+
+    @objc private func tableRowClicked() {
+        let row = tableView.clickedRow
+        guard row >= 0 else { return }
+        toggleApp(at: row)
+    }
+
+    private func toggleApp(at row: Int) {
+        guard filteredApps.indices.contains(row) else { return }
+        let app = filteredApps[row]
+        guard !app.isAlreadyAdded else { return }
+        if selectedPaths.contains(app.appPath) {
+            selectedPaths.remove(app.appPath)
+        } else {
+            selectedPaths.insert(app.appPath)
+        }
+        tableView.reloadData(forRowIndexes: IndexSet(integer: row), columnIndexes: IndexSet(integer: 0))
+        updateCountLabel()
+    }
+
+    private func updateCountLabel() {
+        let count = selectedPaths.count
+        countLabel.stringValue = count > 0 ? "已选 \(count) 个" : ""
+        addButton.isEnabled = count > 0
+    }
+
+    @objc private func confirmSelection() {
+        let chosen = allApps.filter { selectedPaths.contains($0.appPath) }
+        dismissSheet()
+        onConfirm(chosen)
+    }
+
+    @objc private func browseFiles() {
+        dismissSheet()
+        onBrowseFiles()
+    }
+
+    @objc private func cancel() {
+        dismissSheet()
+    }
+
+    private func dismissSheet() {
+        if let parent = parentWindow {
+            parent.endSheet(sheetWindow)
+        } else {
+            sheetWindow.orderOut(nil)
+        }
+    }
+
+    private static func discoverInstalledApps(existingPaths: Set<String>) -> [DiscoveredApp] {
+        let fm = FileManager.default
+        let searchRoots = [
+            "/Applications",
+            "/System/Applications",
+            (NSHomeDirectory() as NSString).appendingPathComponent("Applications"),
+        ]
+
+        var seenPaths: Set<String> = []
+        var result: [DiscoveredApp] = []
+
+        func collectApp(at url: URL) {
+            let path = url.standardizedFileURL.path
+            guard !seenPaths.contains(path), fm.fileExists(atPath: path) else { return }
+            seenPaths.insert(path)
+            let name = fm.displayName(atPath: path)
+            let bundleID = Bundle(url: url)?.bundleIdentifier
+            result.append(DiscoveredApp(
+                appName: name,
+                appPath: path,
+                bundleIdentifier: bundleID,
+                isAlreadyAdded: existingPaths.contains(path)
+            ))
+        }
+
+        func scanDirectory(_ dirPath: String, depth: Int) {
+            guard depth >= 0 else { return }
+            let dirURL = URL(fileURLWithPath: dirPath)
+            guard let entries = try? fm.contentsOfDirectory(
+                at: dirURL,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { return }
+            for entry in entries {
+                if entry.pathExtension.lowercased() == "app" {
+                    collectApp(at: entry)
+                } else if depth > 0,
+                          (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    scanDirectory(entry.path, depth: depth - 1)
+                }
+            }
+        }
+
+        for root in searchRoots {
+            scanDirectory(root, depth: 1)
+        }
+        collectApp(at: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"))
+
+        result.sort { $0.appName.localizedStandardCompare($1.appName) == .orderedAscending }
+        return result
+    }
+}
+
 private final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     private var recorders: [HotKeyID: ShortcutRecorderView] = [:]
     private var checkboxes: [HotKeyID: NSSwitch] = [:]
@@ -1684,6 +2422,15 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
     private var builtInSystemSettingsRow: NSStackView?
     private var customAppsListStack: NSStackView?
     private var customAppsEmptyLabel: NSTextField?
+    private var pendingRadialApps: [RadialAppItem] = RadialAppStore.load()
+    private var radialAppsListStack: NSStackView?
+    private var radialAppsEmptyLabel: NSTextField?
+    private var radialTriggerModePopup: NSPopUpButton?
+    private var radialPositionModePopup: NSPopUpButton?
+    private var radialLaunchOnReleaseCheckbox: NSButton?
+    private var radialHoldDelayField: NSTextField?
+    private var radialBackgroundWell: NSColorWell?
+    private var radialAppPicker: RadialAppPickerSheetController?
     private var finderTargetLabel: NSTextField?
     private var toastHoldField: NSTextField?
     private var toastFadeField: NSTextField?
@@ -1760,7 +2507,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         root.spacing = 16
 
         let tabControl = NSSegmentedControl(
-            labels: ["窗口与系统", "音乐控制", "应用启动", "软件设置"],
+            labels: ["窗口与系统", "音乐控制", "应用启动", "应用圆盘", "软件设置"],
             trackingMode: .selectOne,
             target: self,
             action: #selector(switchTab(_:))
@@ -1819,6 +2566,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         ])
 
         let customAppsSection = makeCustomAppsSection(innerWidth: innerWidth)
+        let radialLauncherSection = makeRadialLauncherSection(innerWidth: innerWidth)
 
         let showIconCheckbox = NSButton(checkboxWithTitle: "在菜单栏显示图标",
                                         target: self,
@@ -1836,6 +2584,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
             ([shortcutsSection, behaviorSection], false),
             ([musicSection], false),
             ([customAppsSection], true),
+            ([radialLauncherSection], true),
             ([toastSection, menuSection], false),
         ]
         var tabContainers: [NSView] = []
@@ -1847,7 +2596,7 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
                 measuredHeights.append(pair.stack.fittingSize.height)
             }
         }
-        let maxTabHeight = ceil(measuredHeights.max() ?? 260) + 6
+        let maxTabHeight = max(ceil(measuredHeights.max() ?? 260) + 6, 400)
 
         let tabView = NSTabView()
         tabView.tabViewType = .noTabsNoBorder
@@ -2323,6 +3072,518 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         markChanged()
     }
 
+    private func makeRadialLauncherSection(innerWidth: CGFloat) -> NSStackView {
+        let shortcutHeader = makeHeaderRow()
+        let hotKeyRow = makeRow(for: .radialLauncher)
+        hotKeyRow.heightAnchor.constraint(equalToConstant: 26).isActive = true
+
+        let modeTitle = NSTextField(labelWithString: "触发方式")
+        modeTitle.font = .systemFont(ofSize: 13)
+        modeTitle.widthAnchor.constraint(equalToConstant: 170).isActive = true
+
+        let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for mode in RadialTriggerMode.allCases {
+            modePopup.addItem(withTitle: mode.title)
+            modePopup.lastItem?.representedObject = mode.rawValue
+        }
+        selectRadialTriggerMode(AppSettings.radialTriggerMode, in: modePopup)
+        modePopup.target = self
+        modePopup.action = #selector(changeRadialTriggerMode(_:))
+        modePopup.toolTip = "选择按下快捷键时圆盘的打开与收起方式"
+        modePopup.widthAnchor.constraint(equalToConstant: 210).isActive = true
+        self.radialTriggerModePopup = modePopup
+
+        let modeRow = NSStackView(views: [modeTitle, modePopup, trailingSpacer()])
+        modeRow.orientation = .horizontal
+        modeRow.alignment = .centerY
+        modeRow.spacing = 12
+        modeRow.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let launchOnReleaseSpacer = NSView()
+        launchOnReleaseSpacer.translatesAutoresizingMaskIntoConstraints = false
+        launchOnReleaseSpacer.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        launchOnReleaseSpacer.heightAnchor.constraint(equalToConstant: 1).isActive = true
+
+        let launchOnReleaseCheckbox = NSButton(
+            checkboxWithTitle: "松开按键直接打开指向的应用",
+            target: self,
+            action: #selector(toggleRadialLaunchOnRelease(_:))
+        )
+        launchOnReleaseCheckbox.state = AppSettings.radialLaunchOnRelease ? .on : .off
+        launchOnReleaseCheckbox.toolTip = "仅在“按住打开，松开收起”模式下生效：开启后，鼠标移到图标上无需点击，直接松开快捷键即可打开该应用；关闭时松开仅收起圆盘"
+        launchOnReleaseCheckbox.setContentCompressionResistancePriority(.required, for: .vertical)
+        self.radialLaunchOnReleaseCheckbox = launchOnReleaseCheckbox
+        updateRadialTriggerControlsEnabled()
+
+        let launchOnReleaseRow = NSStackView(views: [launchOnReleaseSpacer, launchOnReleaseCheckbox, trailingSpacer()])
+        launchOnReleaseRow.orientation = .horizontal
+        launchOnReleaseRow.alignment = .centerY
+        launchOnReleaseRow.spacing = 12
+        launchOnReleaseRow.heightAnchor.constraint(equalToConstant: 20).isActive = true
+
+        let positionTitle = NSTextField(labelWithString: "弹出位置")
+        positionTitle.font = .systemFont(ofSize: 13)
+        positionTitle.widthAnchor.constraint(equalToConstant: 170).isActive = true
+
+        let positionPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+        for mode in RadialPositionMode.allCases {
+            positionPopup.addItem(withTitle: mode.title)
+            positionPopup.lastItem?.representedObject = mode.rawValue
+        }
+        selectRadialPositionMode(AppSettings.radialPositionMode, in: positionPopup)
+        positionPopup.target = self
+        positionPopup.action = #selector(changeRadialPositionMode(_:))
+        positionPopup.toolTip = "选择圆盘弹出时的中心位置"
+        positionPopup.widthAnchor.constraint(equalToConstant: 210).isActive = true
+        self.radialPositionModePopup = positionPopup
+
+        let positionRow = NSStackView(views: [positionTitle, positionPopup, trailingSpacer()])
+        positionRow.orientation = .horizontal
+        positionRow.alignment = .centerY
+        positionRow.spacing = 12
+        positionRow.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let holdDelayTitle = NSTextField(labelWithString: "长按触发时间")
+        holdDelayTitle.font = .systemFont(ofSize: 13)
+        holdDelayTitle.widthAnchor.constraint(equalToConstant: 170).isActive = true
+
+        let holdDelayField = makeHoldDelayField(milliseconds: AppSettings.radialHoldDelayMilliseconds)
+        holdDelayField.toolTip = "单修饰键在“按住打开”模式下，按住多久后弹出圆盘（0–2000 毫秒）"
+        self.radialHoldDelayField = holdDelayField
+
+        let holdDelayRow = NSStackView(views: [
+            holdDelayTitle,
+            holdDelayField,
+            unitLabel("毫秒"),
+            trailingSpacer(),
+        ])
+        holdDelayRow.orientation = .horizontal
+        holdDelayRow.alignment = .centerY
+        holdDelayRow.spacing = 8
+        holdDelayRow.setCustomSpacing(12, after: holdDelayTitle)
+        holdDelayRow.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let bgColorTitle = NSTextField(labelWithString: "圆盘底色")
+        bgColorTitle.font = .systemFont(ofSize: 13)
+        bgColorTitle.widthAnchor.constraint(equalToConstant: 170).isActive = true
+
+        let bgColorWell = makeColorWell(color: AppSettings.radialBackgroundColor,
+                                        action: #selector(radialBackgroundColorChanged(_:)),
+                                        toolTip: "应用圆盘的磨砂底色，支持透明度")
+        self.radialBackgroundWell = bgColorWell
+
+        let bgColorRow = NSStackView(views: [bgColorTitle, bgColorWell, trailingSpacer()])
+        bgColorRow.orientation = .horizontal
+        bgColorRow.alignment = .centerY
+        bgColorRow.spacing = 12
+        bgColorRow.heightAnchor.constraint(equalToConstant: 24).isActive = true
+
+        let divider = NSBox()
+        divider.boxType = .separator
+
+        let listTitle = NSTextField(labelWithString: "圆盘应用（按顺时针排列）")
+        listTitle.font = .systemFont(ofSize: 11, weight: .semibold)
+        listTitle.textColor = .secondaryLabelColor
+
+        let addButton = NSButton(title: "+ 添加应用…", target: self, action: #selector(addRadialApp))
+        addButton.bezelStyle = .rounded
+        addButton.controlSize = .small
+        addButton.toolTip = "选择一个或多个应用程序添加到圆盘"
+
+        let titleRow = NSStackView(views: [listTitle, trailingSpacer(), addButton])
+        titleRow.orientation = .horizontal
+        titleRow.alignment = .centerY
+
+        let scrollView = NSScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+
+        let docView = FlippedView()
+        docView.translatesAutoresizingMaskIntoConstraints = false
+
+        let listStack = NSStackView()
+        listStack.translatesAutoresizingMaskIntoConstraints = false
+        listStack.orientation = .vertical
+        listStack.alignment = .leading
+        listStack.spacing = 6
+        docView.addSubview(listStack)
+        self.radialAppsListStack = listStack
+
+        NSLayoutConstraint.activate([
+            listStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor),
+            listStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -16),
+            listStack.topAnchor.constraint(equalTo: docView.topAnchor),
+            listStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor),
+        ])
+
+        scrollView.documentView = docView
+        docView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor).isActive = true
+        scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
+        scrollView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+
+        let emptyLabel = NSTextField(labelWithString: "圆盘暂无应用，点击右上角“+ 添加应用…”选择软件。")
+        emptyLabel.font = .systemFont(ofSize: 12)
+        emptyLabel.textColor = .secondaryLabelColor
+        emptyLabel.alignment = .center
+        emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        self.radialAppsEmptyLabel = emptyLabel
+
+        let hint = NSTextField(wrappingLabelWithString:
+            "仅应用圆盘支持单修饰键（如 ⌥ / ⌘）触发；修改后需点击“保存”生效。")
+        hint.font = .systemFont(ofSize: 11)
+        hint.textColor = .secondaryLabelColor
+        hint.preferredMaxLayoutWidth = innerWidth
+
+        let section = NSStackView(views: [shortcutHeader, hotKeyRow, modeRow, launchOnReleaseRow, positionRow, holdDelayRow, bgColorRow, divider, titleRow, scrollView, hint])
+        section.orientation = .vertical
+        section.alignment = .leading
+        section.distribution = .fill
+        section.spacing = 8
+        section.setCustomSpacing(8, after: modeRow)
+        section.setCustomSpacing(8, after: launchOnReleaseRow)
+        section.setCustomSpacing(8, after: positionRow)
+        section.setCustomSpacing(8, after: holdDelayRow)
+        section.setCustomSpacing(10, after: bgColorRow)
+        section.setCustomSpacing(10, after: divider)
+
+        for subview in [shortcutHeader, hotKeyRow, modeRow, launchOnReleaseRow, positionRow, holdDelayRow, bgColorRow, divider, titleRow, hint] {
+            subview.setContentHuggingPriority(.defaultHigh, for: .vertical)
+            subview.setContentCompressionResistancePriority(.required, for: .vertical)
+        }
+        for subview in [shortcutHeader, hotKeyRow, modeRow, launchOnReleaseRow, positionRow, holdDelayRow, bgColorRow, divider, titleRow, scrollView, hint] {
+            subview.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
+        }
+
+        rebuildRadialAppsList()
+        return section
+    }
+
+    private func selectRadialTriggerMode(_ mode: RadialTriggerMode, in popup: NSPopUpButton?) {
+        guard let popup = popup else { return }
+        if let index = RadialTriggerMode.allCases.firstIndex(of: mode) {
+            popup.selectItem(at: index)
+        }
+    }
+
+    private func selectedRadialTriggerMode() -> RadialTriggerMode {
+        guard let raw = radialTriggerModePopup?.selectedItem?.representedObject as? String,
+              let mode = RadialTriggerMode(rawValue: raw) else {
+            return .hold
+        }
+        return mode
+    }
+
+    private func selectRadialPositionMode(_ mode: RadialPositionMode, in popup: NSPopUpButton?) {
+        guard let popup = popup else { return }
+        if let index = RadialPositionMode.allCases.firstIndex(of: mode) {
+            popup.selectItem(at: index)
+        }
+    }
+
+    private func selectedRadialPositionMode() -> RadialPositionMode {
+        guard let raw = radialPositionModePopup?.selectedItem?.representedObject as? String,
+              let mode = RadialPositionMode(rawValue: raw) else {
+            return .screenCenter
+        }
+        return mode
+    }
+
+    private func rebuildRadialAppsList() {
+        guard let listStack = radialAppsListStack else { return }
+        for subview in listStack.arrangedSubviews {
+            listStack.removeArrangedSubview(subview)
+            subview.removeFromSuperview()
+        }
+
+        if pendingRadialApps.isEmpty {
+            if let emptyLabel = radialAppsEmptyLabel {
+                emptyLabel.isHidden = false
+                listStack.addArrangedSubview(emptyLabel)
+                emptyLabel.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+            }
+        } else {
+            radialAppsEmptyLabel?.isHidden = true
+            for (index, item) in pendingRadialApps.enumerated() {
+                let row = makeRadialAppRow(for: item, index: index, total: pendingRadialApps.count)
+                listStack.addArrangedSubview(row)
+                row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
+            }
+        }
+    }
+
+    private func makeRadialAppRow(for item: RadialAppItem, index: Int, total: Int) -> NSStackView {
+        let indexLabel = NSTextField(labelWithString: "\(index + 1).")
+        indexLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        indexLabel.textColor = .secondaryLabelColor
+        indexLabel.alignment = .right
+        indexLabel.widthAnchor.constraint(equalToConstant: 20).isActive = true
+
+        let icon = NSWorkspace.shared.icon(forFile: item.appPath)
+        icon.size = NSSize(width: 18, height: 18)
+        let iconView = NSImageView(image: icon)
+        iconView.translatesAutoresizingMaskIntoConstraints = false
+        iconView.widthAnchor.constraint(equalToConstant: 18).isActive = true
+        iconView.heightAnchor.constraint(equalToConstant: 18).isActive = true
+
+        let nameLabel = NSTextField(labelWithString: item.appName)
+        nameLabel.font = .systemFont(ofSize: 13)
+        nameLabel.lineBreakMode = .byTruncatingTail
+        nameLabel.toolTip = item.appPath
+        nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let topButton = makeIconButton(symbolName: "arrow.up.to.line",
+                                       fallback: "⤒",
+                                       action: #selector(moveRadialAppToTop(_:)),
+                                       tag: index,
+                                       toolTip: "移至最前")
+        topButton.isEnabled = index > 0
+
+        let upButton = makeIconButton(symbolName: "chevron.up",
+                                      fallback: "↑",
+                                      action: #selector(moveRadialAppUp(_:)),
+                                      tag: index,
+                                      toolTip: "上移")
+        upButton.isEnabled = index > 0
+
+        let downButton = makeIconButton(symbolName: "chevron.down",
+                                        fallback: "↓",
+                                        action: #selector(moveRadialAppDown(_:)),
+                                        tag: index,
+                                        toolTip: "下移")
+        downButton.isEnabled = index < total - 1
+
+        let bottomButton = makeIconButton(symbolName: "arrow.down.to.line",
+                                          fallback: "⤓",
+                                          action: #selector(moveRadialAppToBottom(_:)),
+                                          tag: index,
+                                          toolTip: "移至最后")
+        bottomButton.isEnabled = index < total - 1
+
+        let deleteButton = makeIconButton(symbolName: "trash",
+                                          fallback: "×",
+                                          action: #selector(deleteRadialApp(_:)),
+                                          tag: index,
+                                          toolTip: "从圆盘移除“\(item.appName)”")
+
+        let row = NSStackView(views: [indexLabel, iconView, nameLabel, trailingSpacer(), topButton, upButton, downButton, bottomButton, deleteButton])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        return row
+    }
+
+    private func makeIconButton(symbolName: String,
+                                fallback: String,
+                                action: Selector,
+                                tag: Int,
+                                toolTip: String) -> NSButton {
+        let button: NSButton
+        if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: toolTip) {
+            button = NSButton(image: image, target: self, action: action)
+            button.contentTintColor = .secondaryLabelColor
+        } else {
+            button = NSButton(title: fallback, target: self, action: action)
+        }
+        button.isBordered = false
+        button.tag = tag
+        button.toolTip = toolTip
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        return button
+    }
+
+    @objc private func changeRadialTriggerMode(_ sender: NSPopUpButton) {
+        updateRadialTriggerControlsEnabled()
+        markChanged()
+    }
+
+    @objc private func changeRadialPositionMode(_ sender: NSPopUpButton) {
+        markChanged()
+    }
+
+    @objc private func radialBackgroundColorChanged(_ sender: NSColorWell) {
+        markChanged()
+    }
+
+    private func makeHoldDelayField(milliseconds: Int) -> NSTextField {
+        let field = NSTextField(string: "\(milliseconds)")
+        field.font = .systemFont(ofSize: 12)
+        field.alignment = .right
+        field.widthAnchor.constraint(equalToConstant: 52).isActive = true
+        field.delegate = self
+
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .none
+        formatter.allowsFloats = false
+        formatter.minimum = 0
+        formatter.maximum = 2000
+        field.formatter = formatter
+        return field
+    }
+
+    private func committedHoldDelayMilliseconds(from field: NSTextField?, stored: Int) -> Int {
+        guard let field = field else { return stored }
+        let text = (field.currentEditor()?.string ?? field.stringValue)
+            .trimmingCharacters(in: .whitespaces)
+        guard let value = Int(text) else {
+            field.integerValue = stored
+            return stored
+        }
+        let clamped = min(2000, max(0, value))
+        if clamped != value {
+            field.integerValue = clamped
+        }
+        return clamped
+    }
+
+    @objc private func toggleRadialLaunchOnRelease(_ sender: NSButton) {
+        markChanged()
+    }
+
+    private func updateRadialTriggerControlsEnabled() {
+        radialTriggerModePopup?.isEnabled = true
+        radialLaunchOnReleaseCheckbox?.isEnabled = (selectedRadialTriggerMode() == .hold)
+    }
+
+    @objc private func addRadialApp() {
+        if hasAnyRecording() {
+            stopRecordingAndReapplyHotKeys()
+        }
+        guard let window = window, window.isVisible else {
+            openRadialAppFilePanel()
+            return
+        }
+        let existingPaths = Set(pendingRadialApps.map { URL(fileURLWithPath: $0.appPath).standardizedFileURL.path })
+        let picker = RadialAppPickerSheetController(
+            existingPaths: existingPaths,
+            onConfirm: { [weak self] chosen in
+                guard let self = self else { return }
+                self.radialAppPicker = nil
+                var added = false
+                for app in chosen {
+                    if self.pendingRadialApps.contains(where: { $0.appPath == app.appPath }) {
+                        continue
+                    }
+                    self.pendingRadialApps.append(RadialAppItem(
+                        id: UUID().uuidString,
+                        appName: app.appName,
+                        appPath: app.appPath,
+                        bundleIdentifier: app.bundleIdentifier
+                    ))
+                    added = true
+                }
+                if added {
+                    self.rebuildRadialAppsList()
+                    self.markChanged()
+                }
+            },
+            onBrowseFiles: { [weak self] in
+                guard let self = self else { return }
+                self.radialAppPicker = nil
+                DispatchQueue.main.async {
+                    self.openRadialAppFilePanel()
+                }
+            }
+        )
+        self.radialAppPicker = picker
+        picker.present(on: window)
+    }
+
+    private func openRadialAppFilePanel() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = [.application]
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.prompt = "添加"
+        panel.message = "选择要添加到应用圆盘的应用程序（按住 ⌘ 或 ⇧ 可多选）"
+
+        let handleURLs: ([URL]) -> Void = { [weak self] urls in
+            guard let self = self else { return }
+            var added = false
+            for url in urls {
+                let path = url.standardizedFileURL.path
+                if self.pendingRadialApps.contains(where: { $0.appPath == path }) {
+                    continue
+                }
+                let appName = FileManager.default.displayName(atPath: path)
+                let bundleID = Bundle(url: url)?.bundleIdentifier
+                let item = RadialAppItem(id: UUID().uuidString,
+                                         appName: appName,
+                                         appPath: path,
+                                         bundleIdentifier: bundleID)
+                self.pendingRadialApps.append(item)
+                added = true
+            }
+            if added {
+                self.rebuildRadialAppsList()
+                self.markChanged()
+            } else if urls.count == 1, let first = urls.first {
+                let alert = NSAlert()
+                alert.messageText = "该应用已在圆盘中"
+                alert.informativeText = "“\(FileManager.default.displayName(atPath: first.path))”已经添加到应用圆盘了。"
+                self.show(alert)
+            }
+        }
+
+        if let window = window, window.isVisible {
+            panel.beginSheetModal(for: window) { response in
+                guard response == .OK, !panel.urls.isEmpty else { return }
+                handleURLs(panel.urls)
+            }
+        } else if panel.runModal() == .OK, !panel.urls.isEmpty {
+            handleURLs(panel.urls)
+        }
+    }
+
+    @objc private func moveRadialAppToTop(_ sender: NSButton) {
+        let index = sender.tag
+        guard index > 0, pendingRadialApps.indices.contains(index) else { return }
+        let item = pendingRadialApps.remove(at: index)
+        pendingRadialApps.insert(item, at: 0)
+        rebuildRadialAppsList()
+        markChanged()
+    }
+
+    @objc private func moveRadialAppUp(_ sender: NSButton) {
+        let index = sender.tag
+        guard index > 0, pendingRadialApps.indices.contains(index) else { return }
+        pendingRadialApps.swapAt(index, index - 1)
+        rebuildRadialAppsList()
+        markChanged()
+    }
+
+    @objc private func moveRadialAppDown(_ sender: NSButton) {
+        let index = sender.tag
+        guard index + 1 < pendingRadialApps.count, pendingRadialApps.indices.contains(index) else { return }
+        pendingRadialApps.swapAt(index, index + 1)
+        rebuildRadialAppsList()
+        markChanged()
+    }
+
+    @objc private func moveRadialAppToBottom(_ sender: NSButton) {
+        let index = sender.tag
+        guard index + 1 < pendingRadialApps.count, pendingRadialApps.indices.contains(index) else { return }
+        let item = pendingRadialApps.remove(at: index)
+        pendingRadialApps.append(item)
+        rebuildRadialAppsList()
+        markChanged()
+    }
+
+    @objc private func deleteRadialApp(_ sender: NSButton) {
+        let index = sender.tag
+        guard pendingRadialApps.indices.contains(index) else { return }
+        pendingRadialApps.remove(at: index)
+        rebuildRadialAppsList()
+        markChanged()
+    }
+
     private func makeSection(_ title: String, rows: [NSView]) -> NSStackView {
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 11, weight: .semibold)
@@ -2378,7 +3639,12 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         let recorder = ShortcutRecorderView(keyCode: HotKeySettings.keyCode(id),
                                             modifiers: HotKeySettings.modifiers(id))
         recorder.isFunctionEnabled = HotKeySettings.isEnabled(id)
-        recorder.toolTip = "点击后按下新的快捷键"
+        if id == .radialLauncher {
+            recorder.allowsModifierOnly = true
+            recorder.toolTip = "点击后按下组合键，或单按 ⌘ / ⌥ / ⌃ / ⇧ 作为长按触发键"
+        } else {
+            recorder.toolTip = "点击后按下新的快捷键"
+        }
         recorder.onBeginRecording = {
             // Registered global hot keys swallow key events; release them so the
             // recorder can receive the combination being typed.
@@ -2750,6 +4016,12 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         toastBackgroundWell?.color = AppSettings.defaultToastBackgroundColor
         toastTextWell?.color = AppSettings.defaultToastTextColor
         unminimizeCheckbox?.state = .on
+        selectRadialTriggerMode(.hold, in: radialTriggerModePopup)
+        selectRadialPositionMode(.screenCenter, in: radialPositionModePopup)
+        radialLaunchOnReleaseCheckbox?.state = .off
+        radialHoldDelayField?.integerValue = AppSettings.defaultRadialHoldDelayMilliseconds
+        radialBackgroundWell?.color = AppSettings.defaultRadialBackgroundColor
+        updateRadialTriggerControlsEnabled()
         updateToastControlsEnabled()
         markChanged()
     }
@@ -2762,6 +4034,8 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
 
         let hold = committedToastMilliseconds(from: toastHoldField, stored: AppSettings.toastHoldMilliseconds)
         let fade = committedToastMilliseconds(from: toastFadeField, stored: AppSettings.toastFadeMilliseconds)
+        let radialHoldDelay = committedHoldDelayMilliseconds(from: radialHoldDelayField,
+                                                             stored: AppSettings.radialHoldDelayMilliseconds)
 
         if let conflict = stagedShortcutConflict() {
             let alert = NSAlert()
@@ -2782,6 +4056,14 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
             }
         }
         CustomAppHotKeyStore.save(pendingCustomApps)
+        RadialAppStore.save(pendingRadialApps)
+        AppSettings.setRadialTriggerMode(selectedRadialTriggerMode())
+        AppSettings.setRadialPositionMode(selectedRadialPositionMode())
+        AppSettings.setRadialLaunchOnRelease(radialLaunchOnReleaseCheckbox?.state == .on)
+        AppSettings.setRadialHoldDelayMilliseconds(radialHoldDelay)
+        if let color = radialBackgroundWell?.color {
+            AppSettings.setRadialBackgroundColor(color)
+        }
         AppSettings.setShowsToast(toastCheckbox?.state == .on)
         AppSettings.setToastHoldMilliseconds(hold)
         AppSettings.setToastFadeMilliseconds(fade)
@@ -2905,6 +4187,14 @@ private final class SettingsWindowController: NSWindowController, NSWindowDelega
         }
         pendingCustomApps = CustomAppHotKeyStore.load()
         rebuildCustomAppsList()
+        pendingRadialApps = RadialAppStore.load()
+        rebuildRadialAppsList()
+        selectRadialTriggerMode(AppSettings.radialTriggerMode, in: radialTriggerModePopup)
+        selectRadialPositionMode(AppSettings.radialPositionMode, in: radialPositionModePopup)
+        radialLaunchOnReleaseCheckbox?.state = AppSettings.radialLaunchOnRelease ? .on : .off
+        radialHoldDelayField?.integerValue = AppSettings.radialHoldDelayMilliseconds
+        radialBackgroundWell?.color = AppSettings.radialBackgroundColor
+        updateRadialTriggerControlsEnabled()
         pendingFinderPath = AppSettings.finderPath
         updateFinderTargetLabel()
         toastHoldField?.integerValue = AppSettings.toastHoldMilliseconds
@@ -3165,6 +4455,604 @@ private final class ToastContentView: NSView {
                       height: Self.height)
     }
 }
+
+// MARK: - Radial App Launcher
+
+private final class RadialPalettePanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+private struct RadialLayout {
+    let innerRadius: CGFloat
+    let outerRadius: CGFloat
+    let iconSize: CGFloat
+
+    static func compute(count: Int, maxOuterRadius: CGFloat) -> RadialLayout {
+        let minInner: CGFloat = 84
+        let preferredIcon: CGFloat
+        if count <= 4 {
+            preferredIcon = 112
+        } else if count <= 6 {
+            preferredIcon = 102
+        } else if count <= 8 {
+            preferredIcon = 92
+        } else if count <= 12 {
+            preferredIcon = 82
+        } else {
+            preferredIcon = 74
+        }
+
+        let preferredRingWidth: CGFloat = max(102, preferredIcon + 28)
+        guard count > 1 else {
+            let outer = min(maxOuterRadius, minInner + preferredRingWidth)
+            return RadialLayout(innerRadius: max(32, outer - preferredRingWidth),
+                                outerRadius: outer,
+                                iconSize: preferredIcon)
+        }
+
+        let minGap: CGFloat = 10
+        let halfSector = CGFloat.pi / CGFloat(count)
+        let sinHalf = max(sin(halfSector), 0.001)
+
+        // Required center-circle radius so adjacent icons never overlap.
+        let requiredMid = (preferredIcon + minGap) / (2 * sinHalf)
+        let desiredMid = max(minInner + preferredRingWidth / 2, ceil(requiredMid))
+        let desiredOuter = desiredMid + preferredRingWidth / 2
+
+        if desiredOuter <= maxOuterRadius {
+            let inner = max(minInner, desiredOuter - preferredRingWidth)
+            return RadialLayout(innerRadius: inner,
+                                outerRadius: desiredOuter,
+                                iconSize: preferredIcon)
+        }
+
+        // Screen-bounded fallback: cap outer radius to screen and scale icon so
+        // icons still never overlap.
+        let clampedOuter = max(120, maxOuterRadius)
+        // Solve: icon + gap <= 2 * (clampedOuter - (icon + 26)/2) * sinHalf
+        // => icon * (1 + sinHalf) <= 2 * clampedOuter * sinHalf - 26 * sinHalf - gap
+        let fittedIcon = floor((2 * clampedOuter * sinHalf - 26 * sinHalf - 8) / (1 + sinHalf))
+        let finalIcon = min(preferredIcon, max(24, fittedIcon))
+        let finalRingWidth = max(56, finalIcon + 26)
+        let finalInner = max(32, clampedOuter - finalRingWidth)
+        return RadialLayout(innerRadius: finalInner,
+                            outerRadius: clampedOuter,
+                            iconSize: finalIcon)
+    }
+}
+
+private final class RadialOverlayView: NSView {
+    var items: [RadialAppItem] = [] {
+        didSet {
+            icons = items.map { item in
+                let icon = NSWorkspace.shared.icon(forFile: item.appPath)
+                icon.size = NSSize(width: 256, height: 256)
+                return icon
+            }
+            hoveredIndex = nil
+            needsDisplay = true
+        }
+    }
+    var outerRadius: CGFloat = 130
+    var innerRadius: CGFloat = 42
+    var baseIconSize: CGFloat = 58
+    var onSelectApp: ((RadialAppItem) -> Void)?
+    var onDismiss: (() -> Void)?
+
+    private var icons: [NSImage] = []
+    private var hoveredIndex: Int? {
+        didSet {
+            if oldValue != hoveredIndex {
+                needsDisplay = true
+                if hoveredIndex != nil {
+                    NSCursor.pointingHand.set()
+                } else {
+                    NSCursor.arrow.set()
+                }
+            }
+        }
+    }
+    private var trackingAreaRef: NSTrackingArea?
+
+    override var isOpaque: Bool { false }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingAreaRef {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingAreaRef = area
+    }
+
+    func updateHover(forWindowPoint windowPoint: NSPoint) {
+        let local = convert(windowPoint, from: nil)
+        hoveredIndex = sectorIndex(at: local)
+    }
+
+    func hoveredItemAtCurrentMouseLocation() -> RadialAppItem? {
+        if let window = window {
+            let screenPoint = NSEvent.mouseLocation
+            let windowPoint = window.convertPoint(fromScreen: screenPoint)
+            let local = convert(windowPoint, from: nil)
+            if let index = sectorIndex(at: local), items.indices.contains(index) {
+                return items[index]
+            }
+            return nil
+        }
+        if let index = hoveredIndex, items.indices.contains(index) {
+            return items[index]
+        }
+        return nil
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        hoveredIndex = sectorIndex(at: point)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hoveredIndex = nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = sectorIndex(at: point), items.indices.contains(index) {
+            onSelectApp?(items[index])
+        } else {
+            onDismiss?()
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onDismiss?()
+    }
+
+    private func sectorIndex(at point: NSPoint) -> Int? {
+        guard !items.isEmpty else { return nil }
+        let center = NSPoint(x: bounds.midX, y: bounds.midY)
+        let dx = point.x - center.x
+        let dy = point.y - center.y
+        let distance = hypot(dx, dy)
+        guard distance >= innerRadius && distance <= outerRadius else {
+            return nil
+        }
+        if items.count == 1 {
+            return 0
+        }
+        // Clockwise angle starting from 12 o'clock (+Y axis in AppKit coordinates).
+        var angle = atan2(dx, dy)
+        if angle < 0 {
+            angle += 2 * .pi
+        }
+        let sectorAngle = (2 * .pi) / CGFloat(items.count)
+        let shifted = (angle + sectorAngle / 2).truncatingRemainder(dividingBy: 2 * .pi)
+        return Int(floor(shifted / sectorAngle)) % items.count
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        ctx.setShouldAntialias(true)
+        ctx.setAllowsAntialiasing(true)
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let count = items.count
+
+        // Clip to the exact smooth donut ring so fills never bleed past the glass edge.
+        let ringPath = CGMutablePath()
+        ringPath.addArc(center: center, radius: outerRadius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+        ringPath.addArc(center: center, radius: innerRadius, startAngle: 2 * .pi, endAngle: 0, clockwise: true)
+        ringPath.closeSubpath()
+
+        // Subtle tint over the frosted glass using the configured color.
+        ctx.saveGState()
+        ctx.addPath(ringPath)
+        ctx.setFillColor(AppSettings.radialBackgroundColor.cgColor)
+        ctx.fillPath(using: .evenOdd)
+        ctx.restoreGState()
+
+        // Soft translucent hover highlight without any hard divider or border lines.
+        if let idx = hoveredIndex, count > 0 {
+            let wedge = CGMutablePath()
+            if count == 1 {
+                wedge.addArc(center: center, radius: outerRadius, startAngle: 0, endAngle: 2 * .pi, clockwise: false)
+                wedge.addArc(center: center, radius: innerRadius, startAngle: 2 * .pi, endAngle: 0, clockwise: true)
+                wedge.closeSubpath()
+            } else {
+                let sectorAngle = (2 * .pi) / CGFloat(count)
+                let cwStart = CGFloat(idx) * sectorAngle - sectorAngle / 2
+                let cwEnd = cwStart + sectorAngle
+                let cgStart = .pi / 2 - cwStart
+                let cgEnd = .pi / 2 - cwEnd
+
+                wedge.addArc(center: center, radius: outerRadius, startAngle: cgStart, endAngle: cgEnd, clockwise: true)
+                wedge.addArc(center: center, radius: innerRadius, startAngle: cgEnd, endAngle: cgStart, clockwise: false)
+                wedge.closeSubpath()
+            }
+
+            ctx.saveGState()
+            ctx.addPath(wedge)
+            ctx.setFillColor(NSColor.white.withAlphaComponent(0.16).cgColor)
+            ctx.fillPath()
+            ctx.restoreGState()
+        }
+
+        // Draw large, easy-to-click app icons close to the cursor.
+        if count > 0 {
+            let iconMidRadius = (innerRadius + outerRadius) / 2
+            let sectorAngle = (2 * .pi) / CGFloat(count)
+            for i in 0..<count {
+                let cwMid = count == 1 ? 0 : CGFloat(i) * sectorAngle
+                let iconCenter = CGPoint(
+                    x: center.x + sin(cwMid) * iconMidRadius,
+                    y: center.y + cos(cwMid) * iconMidRadius
+                )
+                let isHovered = (hoveredIndex == i)
+                let size = isHovered ? baseIconSize * 1.14 : baseIconSize
+                let rect = NSRect(x: iconCenter.x - size / 2,
+                                  y: iconCenter.y - size / 2,
+                                  width: size,
+                                  height: size)
+                if isHovered {
+                    ctx.saveGState()
+                    ctx.setShadow(offset: CGSize(width: 0, height: -2),
+                                  blur: 10,
+                                  color: NSColor.black.withAlphaComponent(0.32).cgColor)
+                    icons[i].draw(in: rect)
+                    ctx.restoreGState()
+                } else {
+                    icons[i].draw(in: rect)
+                }
+            }
+        }
+    }
+}
+
+private final class RadialLauncherController {
+    private let panel: RadialPalettePanel
+    private let containerView: NSView
+    private let effectView: NSVisualEffectView
+    private let overlayView: RadialOverlayView
+
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
+    private var globalKeyMonitor: Any?
+    private var localKeyMonitor: Any?
+    private var holdPollTimer: Timer?
+    private var isHoldSession = false
+    private var holdKeyCode: UInt32 = 0
+    private var holdModifiers: UInt32 = 0
+    private var animationGeneration = 0
+
+    private static let shadowPadding: CGFloat = 16
+
+    init() {
+        let initialDiameter: CGFloat = 320
+        let panelSize = initialDiameter + Self.shadowPadding * 2
+        let panel = RadialPalettePanel(
+            contentRect: NSRect(x: 0, y: 0, width: panelSize, height: panelSize),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: true
+        )
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        panel.ignoresMouseEvents = false
+        panel.acceptsMouseMovedEvents = true
+        panel.isMovable = false
+        panel.hidesOnDeactivate = false
+        panel.animationBehavior = .none
+        panel.isReleasedWhenClosed = false
+        self.panel = panel
+
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: panelSize, height: panelSize))
+        container.wantsLayer = true
+        container.layer?.masksToBounds = false
+        self.containerView = container
+
+        let circleRect = NSRect(x: Self.shadowPadding,
+                                y: Self.shadowPadding,
+                                width: initialDiameter,
+                                height: initialDiameter)
+
+        let effectView = NSVisualEffectView(frame: circleRect)
+        effectView.material = .fullScreenUI
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.alphaValue = 0.72
+        effectView.wantsLayer = true
+        self.effectView = effectView
+        container.addSubview(effectView)
+
+        let overlayView = RadialOverlayView(frame: circleRect)
+        self.overlayView = overlayView
+        container.addSubview(overlayView)
+
+        panel.contentView = container
+
+        overlayView.onSelectApp = { [weak self] item in
+            self?.dismiss(animated: false)
+            openRadialApp(item)
+        }
+        overlayView.onDismiss = { [weak self] in
+            self?.dismiss(animated: true)
+        }
+    }
+
+    var isVisible: Bool {
+        panel.isVisible
+    }
+
+    func toggleAtMouseLocation() {
+        if panel.isVisible {
+            dismiss(animated: true)
+        } else {
+            showAtMouseLocation(holdMode: false, keyCode: 0, modifiers: 0)
+        }
+    }
+
+    private func makeRingMaskImage(diameter: CGFloat, innerRadius: CGFloat) -> NSImage {
+        let size = NSSize(width: diameter, height: diameter)
+        return NSImage(size: size, flipped: false) { rect in
+            NSGraphicsContext.current?.shouldAntialias = true
+            let path = NSBezierPath(ovalIn: rect)
+            let holeDiameter = innerRadius * 2
+            let holeRect = NSRect(
+                x: (diameter - holeDiameter) / 2,
+                y: (diameter - holeDiameter) / 2,
+                width: holeDiameter,
+                height: holeDiameter
+            )
+            path.appendOval(in: holeRect)
+            path.windingRule = .evenOdd
+            NSColor.black.setFill()
+            path.fill()
+            return true
+        }
+    }
+
+    func showAtMouseLocation(holdMode: Bool, keyCode: UInt32, modifiers: UInt32) {
+        // Ignore key-repeat deliveries while the user is still holding the shortcut.
+        if holdMode && isHoldSession && panel.isVisible {
+            return
+        }
+        let items = RadialAppStore.load()
+        let mouse = NSEvent.mouseLocation
+        let targetScreen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
+        let maxOuterRadius: CGFloat
+        if let visible = targetScreen?.visibleFrame {
+            maxOuterRadius = floor(min(visible.width, visible.height) * 0.47)
+        } else {
+            maxOuterRadius = 400
+        }
+        let layout = RadialLayout.compute(count: items.count, maxOuterRadius: maxOuterRadius)
+        let outerRadius = layout.outerRadius
+        let innerRadius = layout.innerRadius
+        let diameter = outerRadius * 2
+        let panelSize = diameter + Self.shadowPadding * 2
+
+        overlayView.outerRadius = outerRadius
+        overlayView.innerRadius = innerRadius
+        overlayView.baseIconSize = layout.iconSize
+        overlayView.items = items
+
+        panel.setContentSize(NSSize(width: panelSize, height: panelSize))
+        containerView.frame = NSRect(x: 0, y: 0, width: panelSize, height: panelSize)
+        let circleRect = NSRect(x: Self.shadowPadding,
+                                y: Self.shadowPadding,
+                                width: diameter,
+                                height: diameter)
+        effectView.frame = circleRect
+        effectView.maskImage = makeRingMaskImage(diameter: diameter, innerRadius: innerRadius)
+        overlayView.frame = circleRect
+
+        var origin: NSPoint
+        if AppSettings.radialPositionMode == .screenCenter, let visible = targetScreen?.visibleFrame {
+            origin = NSPoint(x: visible.midX - panelSize / 2, y: visible.midY - panelSize / 2)
+        } else {
+            origin = NSPoint(x: mouse.x - panelSize / 2, y: mouse.y - panelSize / 2)
+            if let visible = targetScreen?.visibleFrame {
+                let minX = visible.minX - Self.shadowPadding + 8
+                let maxX = visible.maxX - panelSize + Self.shadowPadding - 8
+                let minY = visible.minY - Self.shadowPadding + 8
+                let maxY = visible.maxY - panelSize + Self.shadowPadding - 8
+                origin.x = min(max(origin.x, minX), maxX)
+                origin.y = min(max(origin.y, minY), maxY)
+            }
+        }
+        panel.setFrameOrigin(NSPoint(x: origin.x.rounded(), y: origin.y.rounded()))
+        let windowPoint = panel.convertPoint(fromScreen: mouse)
+        overlayView.updateHover(forWindowPoint: windowPoint)
+
+        isHoldSession = holdMode
+        holdKeyCode = keyCode
+        holdModifiers = modifiers
+        stopHoldPoll()
+        if holdMode {
+            startHoldPoll()
+        }
+
+        installEventMonitors()
+
+        animationGeneration += 1
+        panel.alphaValue = 0
+        panel.orderFrontRegardless()
+
+        if let layer = containerView.layer {
+            layer.removeAllAnimations()
+            let scale = CABasicAnimation(keyPath: "transform")
+            let fromTransform = centeredScaleTransform(0.86, size: containerView.bounds.size)
+            scale.fromValue = NSValue(caTransform3D: fromTransform)
+            scale.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            scale.duration = 0.14
+            scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.add(scale, forKey: "radialAppearScale")
+        }
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.14
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.panel.animator().alphaValue = 1
+        }
+    }
+
+    func handleHotKeyReleased() {
+        guard isHoldSession, panel.isVisible else { return }
+        if AppSettings.radialLaunchOnRelease, let item = overlayView.hoveredItemAtCurrentMouseLocation() {
+            dismiss(animated: false)
+            openRadialApp(item)
+        } else {
+            dismiss(animated: true)
+        }
+    }
+
+    func dismiss(animated: Bool) {
+        stopHoldPoll()
+        isHoldSession = false
+        removeEventMonitors()
+        NSCursor.arrow.set()
+
+        guard panel.isVisible else { return }
+        animationGeneration += 1
+        let generation = animationGeneration
+
+        guard animated else {
+            panel.orderOut(nil)
+            panel.alphaValue = 1
+            return
+        }
+
+        if let layer = containerView.layer {
+            layer.removeAllAnimations()
+            let scale = CABasicAnimation(keyPath: "transform")
+            let toTransform = centeredScaleTransform(0.90, size: containerView.bounds.size)
+            scale.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+            scale.toValue = NSValue(caTransform3D: toTransform)
+            scale.duration = 0.10
+            scale.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            layer.add(scale, forKey: "radialDismissScale")
+        }
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.10
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            self.panel.animator().alphaValue = 0
+        }, completionHandler: { [weak self] in
+            guard let self = self, self.animationGeneration == generation else { return }
+            self.panel.orderOut(nil)
+            self.panel.alphaValue = 1
+        })
+    }
+
+    private func centeredScaleTransform(_ scale: CGFloat, size: CGSize) -> CATransform3D {
+        let cx = size.width / 2
+        let cy = size.height / 2
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        return t
+    }
+
+    private func startHoldPoll() {
+        // Only poll modifier flags: Carbon's kEventHotKeyReleased authoritatively
+        // reports releasing the main key without requiring Input Monitoring,
+        // while NSEvent.modifierFlags catches releasing the modifier first.
+        guard holdModifiers != 0 else { return }
+        holdPollTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+            guard let self = self, self.isHoldSession, self.panel.isVisible else { return }
+            if !self.requiredModifiersHeld(NSEvent.modifierFlags) {
+                self.handleHotKeyReleased()
+            }
+        }
+    }
+
+    private func stopHoldPoll() {
+        holdPollTimer?.invalidate()
+        holdPollTimer = nil
+    }
+
+    private func requiredModifiersHeld(_ flags: NSEvent.ModifierFlags) -> Bool {
+        if holdModifiers & UInt32(cmdKey) != 0 && !flags.contains(.command) { return false }
+        if holdModifiers & UInt32(optionKey) != 0 && !flags.contains(.option) { return false }
+        if holdModifiers & UInt32(controlKey) != 0 && !flags.contains(.control) { return false }
+        if holdModifiers & UInt32(shiftKey) != 0 && !flags.contains(.shift) { return false }
+        return true
+    }
+
+    private func installEventMonitors() {
+        removeEventMonitors()
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                self?.dismiss(animated: true)
+            }
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            guard let self = self, self.panel.isVisible else { return event }
+            if event.window !== self.panel {
+                self.dismiss(animated: true)
+            } else {
+                let pt = event.locationInWindow
+                if !self.effectView.frame.contains(pt) {
+                    self.dismiss(animated: true)
+                    return nil
+                }
+            }
+            return event
+        }
+        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            if event.keyCode == UInt16(kVK_Escape) {
+                DispatchQueue.main.async {
+                    self?.dismiss(animated: true)
+                }
+            }
+        }
+        localKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self = self, self.panel.isVisible else { return event }
+            if event.keyCode == UInt16(kVK_Escape) {
+                self.dismiss(animated: true)
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func removeEventMonitors() {
+        if let monitor = globalMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalMouseMonitor = nil
+        }
+        if let monitor = localMouseMonitor {
+            NSEvent.removeMonitor(monitor)
+            localMouseMonitor = nil
+        }
+        if let monitor = globalKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            globalKeyMonitor = nil
+        }
+        if let monitor = localKeyMonitor {
+            NSEvent.removeMonitor(monitor)
+            localKeyMonitor = nil
+        }
+    }
+}
+
+private let radialLauncherController = RadialLauncherController()
 
 private final class AppDelegate: NSObject, NSApplicationDelegate {
     var settingsController: SettingsWindowController?
