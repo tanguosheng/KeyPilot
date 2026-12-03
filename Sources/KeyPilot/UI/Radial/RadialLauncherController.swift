@@ -88,6 +88,10 @@ final class RadialLauncherController {
         panel.isVisible
     }
 
+    func refreshAppearance() {
+        overlayView.needsDisplay = true
+    }
+
     func toggleAtMouseLocation() {
         if panel.isVisible {
             dismiss(animated: true)

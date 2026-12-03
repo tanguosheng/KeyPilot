@@ -134,6 +134,7 @@ enum SettingsUI {
     }
 
     static func makeColorWell(color: NSColor, target: AnyObject, action: Selector, toolTip: String) -> NSColorWell {
+        NSColorPanel.shared.showsAlpha = true
         let well = NSColorWell()
         well.color = color
         well.target = target

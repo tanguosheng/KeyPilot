@@ -245,6 +245,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
 
         statusBarController?.setVisible(generalTab.showsStatusBarIcon)
         ToastController.shared.refreshAppearance()
+        RadialLauncherController.shared.refreshAppearance()
         let failures = HotKeyManager.shared.applyHotKeys()
         reloadFromSaved()
         if failures.isEmpty {
