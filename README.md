@@ -29,7 +29,13 @@
 KeyPilot/
 ├── Package.swift                     Swift Package 定义
 ├── Info.plist                        App 元数据（LSUIElement 等）
-├── Sources/KeyPilot/main.swift   全部源码
+├── Sources/KeyPilot/
+│   ├── App/                          应用入口与协调器（main / AppDelegate / AppCoordinator）
+│   ├── Core/                         全局常量与权限服务
+│   ├── Models/                       热键定义、偏好设置与持久化存储
+│   ├── Services/                     HotKeys / Launch / Media / Window 业务服务
+│   └── UI/                           Common / Radial / Settings / StatusBar / Toast 界面模块
+├── Tests/KeyPilotTests/              核心逻辑单元测试
 ├── Resources/AppIcon.icns            应用图标
 ├── Scripts/build-app.sh              构建通用二进制 App
 ├── Scripts/build-pkg.sh              生成安装包

@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-03
+
+### 修复
+- 修复单修饰键触发「应用圆盘」（如长按 `⌥`）期间，按下已被其他应用占用的全局快捷键（如 `⌥Space`、`⌥Tab`）时，圆盘不会自动隐藏或取消的问题。
+- 修复设置窗口点击「恢复默认」时未重置自定义“打开访达”目录路径的问题。
+- 修复权限弹窗去重标志的跨线程读写隐患，并消除热键门控查表中的强制解包。
+
+### 优化与重构
+- 将源码重构为按职责分层的标准 Swift 工程结构（`App` / `Core` / `Models` / `Services` / `UI`），消除散落的全局可变状态。
+- 基于 `SettingsTabPage` 协议将设置窗口拆分为 5 个独立标签页模块，收敛重复的 UI 构建逻辑。
+- 新增 `KeyPilotTests` 核心单元测试（覆盖圆盘几何布局、快捷键格式化与热键防抖门控）。
+
 ## [0.0.2] - 2026-11-30
 
 ### 新增
@@ -29,6 +41,7 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.2...HEAD
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...HEAD
+[0.0.3]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/tanguosheng/KeyPilot/releases/tag/v0.0.1

@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="$ROOT/build"
 APP="$ROOT/dist/KeyPilot.app"
-SOURCE="$ROOT/Sources/KeyPilot/main.swift"
+SOURCES=$(find "$ROOT/Sources/KeyPilot" -name "*.swift" | sort)
 DEPLOYMENT_TARGET="12.0"
 
 rm -rf "$BUILD" "$APP"
@@ -15,12 +15,12 @@ mkdir -p "$BUILD/x86_64" "$BUILD/arm64" \
 echo "Compiling x86_64..."
 xcrun --sdk macosx swiftc -O \
     -target "x86_64-apple-macos${DEPLOYMENT_TARGET}" \
-    -o "$BUILD/x86_64/KeyPilot" "$SOURCE"
+    -o "$BUILD/x86_64/KeyPilot" $SOURCES
 
 echo "Compiling arm64..."
 xcrun --sdk macosx swiftc -O \
     -target "arm64-apple-macos${DEPLOYMENT_TARGET}" \
-    -o "$BUILD/arm64/KeyPilot" "$SOURCE"
+    -o "$BUILD/arm64/KeyPilot" $SOURCES
 
 lipo -create "$BUILD/x86_64/KeyPilot" \
              "$BUILD/arm64/KeyPilot" \

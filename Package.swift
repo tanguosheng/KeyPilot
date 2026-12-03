@@ -13,6 +13,11 @@ let package = Package(
         .executableTarget(
             name: "KeyPilot",
             path: "Sources/KeyPilot"
-        )
+        ),
+        .testTarget(
+            name: "KeyPilotTests",
+            dependencies: ["KeyPilot"],
+            path: "Tests/KeyPilotTests"
+        ),
     ]
 )
