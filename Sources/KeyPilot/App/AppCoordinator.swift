@@ -3,11 +3,27 @@ import AppKit
 final class AppCoordinator {
     static let shared = AppCoordinator()
 
-    private let settingsController = SettingsWindowController()
+    private var settingsControllerStorage: SettingsWindowController?
     private let appDelegate = AppDelegate()
-    private lazy var statusBarController = StatusBarController(settingsController: settingsController)
+    private lazy var statusBarController = StatusBarController(onOpenSettings: { [weak self] in
+        self?.openSettings()
+    })
 
     private init() {}
+
+    private func settingsController() -> SettingsWindowController {
+        if let existing = settingsControllerStorage {
+            return existing
+        }
+        let created = SettingsWindowController()
+        created.statusBarController = statusBarController
+        settingsControllerStorage = created
+        return created
+    }
+
+    private func openSettings() {
+        settingsController().show()
+    }
 
     func start() {
         let app = NSApplication.shared
@@ -15,8 +31,10 @@ final class AppCoordinator {
 
         waitForOtherInstancesOrExit()
 
-        settingsController.statusBarController = statusBarController
-        appDelegate.settingsController = settingsController
+        _ = statusBarController
+        appDelegate.onOpenSettings = { [weak self] in
+            self?.openSettings()
+        }
         app.delegate = appDelegate
 
         HotKeyManager.shared.installHandler()
@@ -28,8 +46,10 @@ final class AppCoordinator {
         let launchedByAgent = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == AppIdentifiers.bundleID
         if !launchedByAgent {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-                self?.settingsController.show()
-                self?.settingsController.reportRegistrationFailures(failures)
+                guard let self else { return }
+                let controller = self.settingsController()
+                controller.show()
+                controller.reportRegistrationFailures(failures)
             }
         }
 

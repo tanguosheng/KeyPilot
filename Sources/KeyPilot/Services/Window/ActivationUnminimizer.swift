@@ -59,16 +59,14 @@ final class ActivationUnminimizer {
         guard let windows = AXHelper.copyAttribute(appElement, kAXWindowsAttribute as String) as? [AXUIElement],
               !windows.isEmpty else { return }
 
-        var visibleCount = 0
         var minimized: [AXUIElement] = []
         for window in windows {
             if AXHelper.isMinimized(window) {
                 minimized.append(window)
             } else {
-                visibleCount += 1
+                return
             }
         }
-        guard visibleCount == 0 else { return }
         for window in minimized {
             AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         }

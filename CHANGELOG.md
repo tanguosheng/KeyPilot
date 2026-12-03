@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-03
+
+### 修复
+- 彻底修复应用圆盘触发或显示期间按下其他软件全局快捷键（如 `⌥Space`）时圆盘不会自动隐藏的问题：引入 `.cgSessionEventTap`（`.headInsertEventTap`, `.listenOnly`）在全局热键拦截前即时捕获按键，补齐 `toggle`（按一下打开/关闭）模式及组合键模式下的自动隐藏，并监听应用切换事件（`NSWorkspace.didActivateApplicationNotification`）。
+- 抽取 `RadialModifierHoldState` 纯状态机并补充 4 项单元测试覆盖 `hold` / `toggle` 模式下的 `⌥Space` 取消与隐藏场景。
+
+### 性能优化
+- 将单修饰键监听升级为两段式 `CGEventTap`：空闲时仅监听 `.flagsChanged`，日常打字与鼠标点击零进程唤醒；仅在按住目标修饰键期间启用按键/鼠标监听，并消除重复高频轮询。
+- 设置窗口改为首次打开时懒加载（`defer: true`），显著降低开机静默驻留时的内存占用。
+- 缓存应用圆盘图标（降至 128×128）与环形遮罩图，避免每次唤出重复加载与重绘。
+- 优化切换应用自动恢复最小化窗口逻辑，检测到首个可见窗口后提前返回以减少 Accessibility IPC 开销。
+
 ## [0.0.3] - 2026-12-03
 
 ### 修复
@@ -41,7 +53,8 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...HEAD
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...HEAD
+[0.0.4]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/tanguosheng/KeyPilot/releases/tag/v0.0.1

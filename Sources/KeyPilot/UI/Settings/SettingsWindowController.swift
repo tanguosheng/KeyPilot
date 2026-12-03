@@ -36,7 +36,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
             contentRect: NSRect(x: 0, y: 0, width: Self.contentWidth, height: 500),
             styleMask: [.titled, .closable],
             backing: .buffered,
-            defer: false
+            defer: true
         )
         window.title = "KeyPilot 设置"
         window.isReleasedWhenClosed = false

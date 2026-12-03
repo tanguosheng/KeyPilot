@@ -1,11 +1,11 @@
 import AppKit
 
 final class StatusBarController: NSObject {
-    private let settingsController: SettingsWindowController
+    private let onOpenSettings: () -> Void
     private var statusItem: NSStatusItem?
 
-    init(settingsController: SettingsWindowController) {
-        self.settingsController = settingsController
+    init(onOpenSettings: @escaping () -> Void) {
+        self.onOpenSettings = onOpenSettings
         super.init()
         setVisible(AppSettings.showsStatusBarIcon)
     }
@@ -40,7 +40,7 @@ final class StatusBarController: NSObject {
         if NSApp.currentEvent?.type == .rightMouseUp {
             showMenu()
         } else {
-            settingsController.show()
+            onOpenSettings()
         }
     }
 
@@ -62,6 +62,6 @@ final class StatusBarController: NSObject {
         statusItem.menu = nil
     }
 
-    @objc private func openSettings() { settingsController.show() }
+    @objc private func openSettings() { onOpenSettings() }
     @objc private func quit() { NSApp.terminate(nil) }
 }

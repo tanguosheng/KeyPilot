@@ -1,10 +1,10 @@
 import AppKit
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    var settingsController: SettingsWindowController?
+    var onOpenSettings: (() -> Void)?
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        settingsController?.show()
+        onOpenSettings?()
         return true
     }
 }

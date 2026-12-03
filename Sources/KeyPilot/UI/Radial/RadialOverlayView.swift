@@ -3,12 +3,20 @@ import AppKit
 final class RadialOverlayView: NSView {
     var items: [RadialAppItem] = [] {
         didSet {
+            hoveredIndex = nil
+            guard items != oldValue else { return }
+            var updatedCache: [String: NSImage] = [:]
             icons = items.map { item in
+                if let cached = iconCache[item.appPath] {
+                    updatedCache[item.appPath] = cached
+                    return cached
+                }
                 let icon = NSWorkspace.shared.icon(forFile: item.appPath)
-                icon.size = NSSize(width: 256, height: 256)
+                icon.size = NSSize(width: 128, height: 128)
+                updatedCache[item.appPath] = icon
                 return icon
             }
-            hoveredIndex = nil
+            iconCache = updatedCache
             needsDisplay = true
         }
     }
@@ -19,6 +27,7 @@ final class RadialOverlayView: NSView {
     var onDismiss: (() -> Void)?
 
     private var icons: [NSImage] = []
+    private var iconCache: [String: NSImage] = [:]
     private var hoveredIndex: Int? {
         didSet {
             if oldValue != hoveredIndex {

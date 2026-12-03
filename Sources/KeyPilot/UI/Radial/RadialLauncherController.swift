@@ -13,11 +13,16 @@ final class RadialLauncherController {
     private var localMouseMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
+    private var keyEventTap: CFMachPort?
+    private var keyEventTapRunLoopSource: CFRunLoopSource?
+    private var appActivationObserver: NSObjectProtocol?
     private var holdPollTimer: Timer?
     private var isHoldSession = false
     private var holdKeyCode: UInt32 = 0
     private var holdModifiers: UInt32 = 0
     private var animationGeneration = 0
+    private var cachedMaskDiameter: CGFloat = 0
+    private var cachedMaskInnerRadius: CGFloat = 0
 
     private static let shadowPadding: CGFloat = 16
 
@@ -146,7 +151,11 @@ final class RadialLauncherController {
             height: diameter
         )
         effectView.frame = circleRect
-        effectView.maskImage = makeRingMaskImage(diameter: diameter, innerRadius: innerRadius)
+        if cachedMaskDiameter != diameter || cachedMaskInnerRadius != innerRadius {
+            effectView.maskImage = makeRingMaskImage(diameter: diameter, innerRadius: innerRadius)
+            cachedMaskDiameter = diameter
+            cachedMaskInnerRadius = innerRadius
+        }
         overlayView.frame = circleRect
 
         var origin: NSPoint
@@ -259,12 +268,17 @@ final class RadialLauncherController {
 
     private func startHoldPoll() {
         guard holdModifiers != 0 else { return }
-        holdPollTimer = Timer.scheduledTimer(withTimeInterval: 0.03, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
             guard let self, self.isHoldSession, self.panel.isVisible else { return }
-            if !self.requiredModifiersHeld(NSEvent.modifierFlags) {
+            let hidFlags = RadialModifierHoldMonitor.modifierFlags(
+                from: CGEventSource.flagsState(.hidSystemState)
+            )
+            if !self.requiredModifiersHeld(hidFlags) || !self.requiredModifiersHeld(NSEvent.modifierFlags) {
                 self.handleHotKeyReleased()
             }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        holdPollTimer = timer
     }
 
     private func stopHoldPoll() {
@@ -280,8 +294,88 @@ final class RadialLauncherController {
         return true
     }
 
+    private func isOwnComboTrigger(keyCode: UInt32, modifiers: NSEvent.ModifierFlags) -> Bool {
+        let configuredKeyCode = HotKeySettings.keyCode(.radialLauncher)
+        guard configuredKeyCode != HotKeyConstants.modifierOnlyKeyCode,
+              keyCode == configuredKeyCode else {
+            return false
+        }
+        let configuredModifiers = HotKeySettings.modifiers(.radialLauncher)
+        var expected: NSEvent.ModifierFlags = []
+        if configuredModifiers & UInt32(cmdKey) != 0 { expected.insert(.command) }
+        if configuredModifiers & UInt32(optionKey) != 0 { expected.insert(.option) }
+        if configuredModifiers & UInt32(controlKey) != 0 { expected.insert(.control) }
+        if configuredModifiers & UInt32(shiftKey) != 0 { expected.insert(.shift) }
+        return modifiers.intersection([.command, .option, .control, .shift]) == expected
+    }
+
+    @discardableResult
+    private func installKeyEventTap() -> Bool {
+        removeKeyEventTap()
+        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
+        let callback: CGEventTapCallBack = { _, type, event, userInfo in
+            guard let userInfo else { return Unmanaged.passUnretained(event) }
+            let controller = Unmanaged<RadialLauncherController>.fromOpaque(userInfo).takeUnretainedValue()
+            return controller.handleKeyCGEvent(type: type, event: event)
+        }
+        guard let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap,
+            place: .headInsertEventTap,
+            options: .listenOnly,
+            eventsOfInterest: mask,
+            callback: callback,
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else {
+            return false
+        }
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        keyEventTap = tap
+        keyEventTapRunLoopSource = source
+        return true
+    }
+
+    private func removeKeyEventTap() {
+        if let tap = keyEventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+            keyEventTap = nil
+        }
+        if let source = keyEventTapRunLoopSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            keyEventTapRunLoopSource = nil
+        }
+    }
+
+    private func handleKeyCGEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = keyEventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+        guard type == .keyDown, panel.isVisible else {
+            return Unmanaged.passUnretained(event)
+        }
+        let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
+        let modifiers = RadialModifierHoldMonitor.modifierFlags(from: event.flags)
+        if !isOwnComboTrigger(keyCode: keyCode, modifiers: modifiers) {
+            dismiss(animated: true)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+
     private func installEventMonitors() {
         removeEventMonitors()
+        appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.dismiss(animated: true)
+        }
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] _ in
@@ -304,10 +398,13 @@ final class RadialLauncherController {
             }
             return event
         }
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
-            if event.keyCode == UInt16(kVK_Escape) {
+        if !installKeyEventTap() {
+            globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
                 DispatchQueue.main.async {
-                    self?.dismiss(animated: true)
+                    guard let self, self.panel.isVisible else { return }
+                    if !self.isOwnComboTrigger(keyCode: UInt32(event.keyCode), modifiers: event.modifierFlags) {
+                        self.dismiss(animated: true)
+                    }
                 }
             }
         }
@@ -317,11 +414,19 @@ final class RadialLauncherController {
                 self.dismiss(animated: true)
                 return nil
             }
+            if !self.isOwnComboTrigger(keyCode: UInt32(event.keyCode), modifiers: event.modifierFlags) {
+                self.dismiss(animated: true)
+            }
             return event
         }
     }
 
     private func removeEventMonitors() {
+        removeKeyEventTap()
+        if let observer = appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            appActivationObserver = nil
+        }
         if let monitor = globalMouseMonitor {
             NSEvent.removeMonitor(monitor)
             globalMouseMonitor = nil
