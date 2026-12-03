@@ -152,6 +152,12 @@ final class RadialModifierHoldMonitor {
     @discardableResult
     private func installEventTaps() -> Bool {
         removeEventTaps()
+        // `.defaultTap` uses Accessibility permission (which KeyPilot requests),
+        // whereas `.listenOnly` requires Input Monitoring and silently drops
+        // events from other apps when Input Monitoring is not granted.
+        guard PermissionService.isAccessibilityTrusted() else {
+            return false
+        }
 
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
@@ -165,7 +171,7 @@ final class RadialModifierHoldMonitor {
         guard let flagsTap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .listenOnly,
+            options: .defaultTap,
             eventsOfInterest: flagsMask,
             callback: callback,
             userInfo: userInfo
@@ -182,7 +188,7 @@ final class RadialModifierHoldMonitor {
         guard let inputTap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .listenOnly,
+            options: .defaultTap,
             eventsOfInterest: inputMask,
             callback: callback,
             userInfo: userInfo

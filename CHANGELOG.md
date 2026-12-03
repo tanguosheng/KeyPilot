@@ -7,7 +7,7 @@
 ## [0.0.4] - 2026-12-03
 
 ### 修复
-- 彻底修复应用圆盘触发或显示期间按下其他软件全局快捷键（如 `⌥Space`）时圆盘不会自动隐藏的问题：引入 `.cgSessionEventTap`（`.headInsertEventTap`, `.listenOnly`）在全局热键拦截前即时捕获按键，补齐 `toggle`（按一下打开/关闭）模式及组合键模式下的自动隐藏，并监听应用切换事件（`NSWorkspace.didActivateApplicationNotification`）。
+- 彻底修复应用圆盘触发或显示期间按下其他软件全局快捷键（如 `⌥Space`）时圆盘不会自动隐藏的问题：引入 `.cgSessionEventTap`（`.headInsertEventTap`, `.defaultTap`）在全局热键拦截前即时捕获按键，补齐 `toggle`（按一下打开/关闭）模式及组合键模式下的自动隐藏，并监听应用切换事件（`NSWorkspace.didActivateApplicationNotification`）。
 - 修复修改「应用圆盘」底色保存后未即时重绘的问题，并为颜色选择器启用透明度调节（`showsAlpha`）。
 - 抽取 `RadialModifierHoldState` 纯状态机并补充 4 项单元测试覆盖 `hold` / `toggle` 模式下的 `⌥Space` 取消与隐藏场景。
 

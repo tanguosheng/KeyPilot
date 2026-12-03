@@ -316,6 +316,9 @@ final class RadialLauncherController {
     @discardableResult
     private func installKeyEventTap() -> Bool {
         removeKeyEventTap()
+        guard PermissionService.isAccessibilityTrusted() else {
+            return false
+        }
         let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue)
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
@@ -325,7 +328,7 @@ final class RadialLauncherController {
         guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .listenOnly,
+            options: .defaultTap,
             eventsOfInterest: mask,
             callback: callback,
             userInfo: Unmanaged.passUnretained(self).toOpaque()
