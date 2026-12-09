@@ -22,6 +22,7 @@ protocol SettingsTabDelegate: AnyObject {
 /// Uniform interface implemented by each Settings tab page.
 protocol SettingsTabPage: AnyObject {
     var tabTitle: String { get }
+    var tabSymbolName: String { get }
     func buildView(innerWidth: CGFloat) -> NSView
     func reloadFromSaved()
     func applyDefaults()

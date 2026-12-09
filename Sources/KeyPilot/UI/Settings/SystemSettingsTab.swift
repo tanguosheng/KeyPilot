@@ -2,6 +2,7 @@ import AppKit
 
 final class SystemSettingsTab: NSObject, SettingsTabPage {
     let tabTitle = "窗口与系统"
+    let tabSymbolName = "macwindow"
     weak var delegate: SettingsTabDelegate? {
         didSet { rowGroup.delegate = delegate }
     }

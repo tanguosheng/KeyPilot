@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 final class CustomAppsSettingsTab: NSObject, SettingsTabPage {
     let tabTitle = "应用启动"
+    let tabSymbolName = "square.grid.2x2"
     weak var delegate: SettingsTabDelegate? {
         didSet { systemSettingsGroup.delegate = delegate }
     }

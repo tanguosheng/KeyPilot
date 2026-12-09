@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
     let tabTitle = "应用圆盘"
+    let tabSymbolName = "circle.grid.cross"
     weak var delegate: SettingsTabDelegate? {
         didSet { rowGroup.delegate = delegate }
     }

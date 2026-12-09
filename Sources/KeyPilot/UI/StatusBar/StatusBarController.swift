@@ -2,10 +2,12 @@ import AppKit
 
 final class StatusBarController: NSObject {
     private let onOpenSettings: () -> Void
+    private let onOpenAbout: () -> Void
     private var statusItem: NSStatusItem?
 
-    init(onOpenSettings: @escaping () -> Void) {
+    init(onOpenSettings: @escaping () -> Void, onOpenAbout: @escaping () -> Void) {
         self.onOpenSettings = onOpenSettings
+        self.onOpenAbout = onOpenAbout
         super.init()
         setVisible(AppSettings.showsStatusBarIcon)
     }
@@ -51,6 +53,10 @@ final class StatusBarController: NSObject {
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
         settingsItem.target = self
         menu.addItem(settingsItem)
+
+        let aboutItem = NSMenuItem(title: "关于 KeyPilot", action: #selector(openAbout), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "退出 KeyPilot", action: #selector(quit), keyEquivalent: "")
@@ -63,5 +69,6 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func openSettings() { onOpenSettings() }
+    @objc private func openAbout() { onOpenAbout() }
     @objc private func quit() { NSApp.terminate(nil) }
 }

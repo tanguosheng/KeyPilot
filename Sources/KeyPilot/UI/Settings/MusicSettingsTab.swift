@@ -2,6 +2,7 @@ import AppKit
 
 final class MusicSettingsTab: SettingsTabPage {
     let tabTitle = "音乐控制"
+    let tabSymbolName = "music.note"
     weak var delegate: SettingsTabDelegate? {
         didSet { rowGroup.delegate = delegate }
     }

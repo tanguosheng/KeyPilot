@@ -1,6 +1,14 @@
 import AppKit
 
-final class SettingsWindowController: NSWindowController, NSWindowDelegate, SettingsTabDelegate {
+final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, SettingsTabDelegate {
+    enum SettingsTab: Int {
+        case system = 0
+        case music = 1
+        case customApps = 2
+        case radial = 3
+        case general = 4
+    }
+
     private static let contentWidth: CGFloat = 560
     private static let contentInset: CGFloat = 22
 
@@ -18,8 +26,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
         generalTab,
     ]
 
+    private lazy var toolbarItemIdentifiers: [NSToolbarItem.Identifier] = tabs.indices.map {
+        NSToolbarItem.Identifier("keypilot.settings.tab.\($0)")
+    }
+
     private var saveButton: NSButton?
-    private var tabControl: NSSegmentedControl?
     private var tabView: NSTabView?
     private var saveNoticeView: SaveNoticeView?
     private var saveNoticeHideWorkItem: DispatchWorkItem?
@@ -39,10 +50,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
             defer: true
         )
         window.title = "KeyPilot 设置"
+        window.titleVisibility = .visible
+        window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
         window.center()
         super.init(window: window)
         window.delegate = self
+
+        let toolbar = NSToolbar(identifier: "KeyPilotSettingsToolbar")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconAndLabel
+        toolbar.allowsUserCustomization = false
+        toolbar.autosavesConfiguration = false
+        toolbar.showsBaselineSeparator = true
+        window.toolbar = toolbar
+        if let firstIdentifier = toolbarItemIdentifiers.first {
+            toolbar.selectedItemIdentifier = firstIdentifier
+        }
 
         for tab in tabs {
             if let system = tab as? SystemSettingsTab { system.delegate = self }
@@ -67,10 +91,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
         reloadFromSaved()
     }
 
-    func show() {
+    func show(tab: SettingsTab? = nil) {
         guard let window else { return }
         if !window.isVisible {
             reloadFromSaved()
+        }
+        if let tab {
+            selectTab(at: tab.rawValue)
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -137,17 +164,6 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
         root.alignment = .leading
         root.spacing = 16
 
-        let tabControl = NSSegmentedControl(
-            labels: tabs.map(\.tabTitle),
-            trackingMode: .selectOne,
-            target: self,
-            action: #selector(switchTab(_:))
-        )
-        tabControl.segmentDistribution = .fillEqually
-        tabControl.selectedSegment = 0
-        tabControl.translatesAutoresizingMaskIntoConstraints = false
-        self.tabControl = tabControl
-
         let tabView = NSTabView()
         tabView.tabViewType = .noTabsNoBorder
         tabView.drawsBackground = false
@@ -178,10 +194,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
         footer.alignment = .centerY
         footer.spacing = 10
 
-        root.addArrangedSubview(tabControl)
         root.addArrangedSubview(tabView)
         root.addArrangedSubview(footer)
-        tabControl.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         tabView.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
         footer.widthAnchor.constraint(equalTo: root.widthAnchor).isActive = true
 
@@ -192,7 +206,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
         self.saveNoticeView = saveNotice
 
         NSLayoutConstraint.activate([
-            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+            root.topAnchor.constraint(equalTo: content.topAnchor, constant: 8),
             root.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: Self.contentInset),
             root.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -Self.contentInset),
             root.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
@@ -202,13 +216,54 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, Sett
         ])
     }
 
-    @objc private func switchTab(_ sender: NSSegmentedControl) {
-        let index = sender.selectedSegment
+    // MARK: - NSToolbarDelegate
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarItemIdentifiers
+    }
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarItemIdentifiers
+    }
+
+    func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        toolbarItemIdentifiers
+    }
+
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
+        guard let index = toolbarItemIdentifiers.firstIndex(of: itemIdentifier),
+              tabs.indices.contains(index) else {
+            return nil
+        }
+        let tab = tabs[index]
+        let item = NSToolbarItem(itemIdentifier: itemIdentifier)
+        item.label = tab.tabTitle
+        item.paletteLabel = tab.tabTitle
+        if let image = NSImage(systemSymbolName: tab.tabSymbolName, accessibilityDescription: tab.tabTitle) {
+            image.isTemplate = true
+            item.image = image
+        }
+        item.target = self
+        item.action = #selector(selectToolbarItem(_:))
+        item.tag = index
+        return item
+    }
+
+    @objc private func selectToolbarItem(_ sender: NSToolbarItem) {
+        selectTab(at: sender.tag)
+    }
+
+    private func selectTab(at index: Int) {
         guard tabs.indices.contains(index) else { return }
         if hasAnyRecording() {
             endAllRecordings()
             _ = HotKeyManager.shared.applyHotKeys()
         }
+        window?.toolbar?.selectedItemIdentifier = toolbarItemIdentifiers[index]
         tabView?.selectTabViewItem(at: index)
     }
 

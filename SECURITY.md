@@ -19,7 +19,7 @@ KeyPilot 作为常驻后台的 macOS 快捷键工具，需要「辅助功能」�
 请通过以下方式私下联系维护者：
 
 - 使用 GitHub 仓库的 **Security › Advisories › Report a vulnerability**（私密漏洞报告）功能；或
-- 发送邮件至维护者邮箱（见 Git 提交记录或 GitHub 主页）。
+- 发送邮件至维护者邮箱：[guosheng.tan.smart@gmail.com](mailto:guosheng.tan.smart@gmail.com)。
 
 请在报告中尽量包含：
 

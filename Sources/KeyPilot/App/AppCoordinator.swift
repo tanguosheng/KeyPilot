@@ -5,9 +5,14 @@ final class AppCoordinator {
 
     private var settingsControllerStorage: SettingsWindowController?
     private let appDelegate = AppDelegate()
-    private lazy var statusBarController = StatusBarController(onOpenSettings: { [weak self] in
-        self?.openSettings()
-    })
+    private lazy var statusBarController = StatusBarController(
+        onOpenSettings: { [weak self] in
+            self?.openSettings()
+        },
+        onOpenAbout: { [weak self] in
+            self?.openAbout()
+        }
+    )
 
     private init() {}
 
@@ -23,6 +28,10 @@ final class AppCoordinator {
 
     private func openSettings() {
         settingsController().show()
+    }
+
+    private func openAbout() {
+        settingsController().show(tab: .general)
     }
 
     func start() {

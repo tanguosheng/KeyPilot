@@ -13,3 +13,32 @@ enum AppIdentifiers {
     static let finderBundleID = "com.apple.finder"
     static let systemSettingsBundleID = "com.apple.systempreferences"
 }
+
+enum AppMetadata {
+    static let appName = "KeyPilot"
+    static let authorName = "TGS"
+    static let contactEmail = "guosheng.tan.smart@gmail.com"
+    static let licenseName = "MIT License"
+    static let githubRepoURLString = "https://github.com/tanguosheng/KeyPilot"
+    static let githubIssuesURLString = "https://github.com/tanguosheng/KeyPilot/issues"
+
+    static var versionString: String {
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           !version.isEmpty {
+            return version
+        }
+        return "0.0.5"
+    }
+
+    static var githubRepoURL: URL? {
+        URL(string: githubRepoURLString)
+    }
+
+    static var githubIssuesURL: URL? {
+        URL(string: githubIssuesURLString)
+    }
+
+    static var mailtoURL: URL? {
+        URL(string: "mailto:\(contactEmail)?subject=KeyPilot%20%E5%8F%8D%E9%A6%88")
+    }
+}

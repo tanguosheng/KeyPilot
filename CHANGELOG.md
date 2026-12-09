@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-09
+
+### 新增
+- 在「软件设置」页新增「关于」区块，展示应用图标、版本号、作者署名（TGS）、联系邮箱（支持点击拉起邮件客户端及一键复制）以及 GitHub 仓库、问题反馈入口。
+- 菜单栏右键菜单新增「关于 KeyPilot」入口，点击直达设置窗口的「软件设置」页面。
+- 在 `Info.plist` 补充版权元数据（`NSHumanReadableCopyright`），并在 [README.md](README.md) 中新增「界面预览」截图展示与「作者与反馈」说明，同步在 [SECURITY.md](SECURITY.md) 中更新维护者联系邮箱。
+
+### 优化
+- 将设置窗口顶部导航升级为 macOS 原生偏好设置工具栏（`.preference` 样式），为「窗口与系统」「音乐控制」「应用启动」「应用圆盘」「软件设置」五个选项卡配备 SF Symbols 图标。
+
 ## [0.0.4] - 2026-12-03
 
 ### 修复
@@ -54,7 +64,8 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.2...v0.0.3
 [0.0.2]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.1...v0.0.2
