@@ -1,3 +1,5 @@
+import ApplicationServices
+import CoreGraphics
 import Foundation
 import Testing
 @testable import KeyPilot
@@ -102,5 +104,153 @@ struct KeyPilotCoreTests {
             state.handleFlagsChanged(onlyTargetDown: true, targetDown: true, mode: .hold, isPanelVisible: false)
                 == .startPendingHold
         )
+    }
+
+    @Test("RadialRunningAppMatcher matches by bundleID, path fallback, and filters inactive apps")
+    func radialRunningAppMatching() {
+        let items = [
+            RadialAppItem(
+                id: "1",
+                appName: "Safari",
+                appPath: "/Applications/Safari.app",
+                bundleIdentifier: "com.apple.Safari"
+            ),
+            RadialAppItem(
+                id: "2",
+                appName: "Custom Tool",
+                appPath: "/Applications/Utilities/../CustomTool.app",
+                bundleIdentifier: nil
+            ),
+            RadialAppItem(
+                id: "3",
+                appName: "Terminated App",
+                appPath: "/Applications/Terminated.app",
+                bundleIdentifier: "com.example.terminated"
+            ),
+            RadialAppItem(
+                id: "4",
+                appName: "Background Agent",
+                appPath: "/Applications/Agent.app",
+                bundleIdentifier: "com.example.agent"
+            ),
+            RadialAppItem(
+                id: "5",
+                appName: "Idle App",
+                appPath: "/Applications/Idle.app",
+                bundleIdentifier: "com.example.idle"
+            ),
+        ]
+
+        let snapshots = [
+            // Cryptex-relocated Safari path differs from /Applications/Safari.app, case differs
+            RadialRunningAppSnapshot(
+                bundleIdentifier: "COM.APPLE.SAFARI ",
+                bundlePath: "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
+            ),
+            // No bundleIdentifier on item, matched by standardized path
+            RadialRunningAppSnapshot(
+                bundleIdentifier: nil,
+                bundlePath: "/Applications/CustomTool.app"
+            ),
+            // Terminated process must not match
+            RadialRunningAppSnapshot(
+                bundleIdentifier: "com.example.terminated",
+                bundlePath: "/Applications/Terminated.app",
+                isTerminated: true
+            ),
+            // Background-only (.prohibited) process must not match
+            RadialRunningAppSnapshot(
+                bundleIdentifier: "com.example.agent",
+                bundlePath: "/Applications/Agent.app",
+                isBackgroundOnly: true
+            ),
+        ]
+
+        let running = RadialRunningAppMatcher.runningIndices(for: items, runningApps: snapshots)
+        #expect(running == Set([0, 1]))
+    }
+
+    @Test("RadialLayout.runningDotRect keeps minimalist dot centered below icon and inside ring")
+    func radialRunningDotGeometry() {
+        let cases: [(count: Int, maxOuterRadius: CGFloat)] =
+            (1...16).map { ($0, 400) } + [(12, 150)]
+
+        for (count, maxOuterRadius) in cases {
+            let layout = RadialLayout.compute(count: count, maxOuterRadius: maxOuterRadius)
+            let ringHalfWidth = (layout.outerRadius - layout.innerRadius) / 2
+            let iconMidRadius = (layout.innerRadius + layout.outerRadius) / 2
+            let iconCenter = CGPoint(x: 500, y: 500 + iconMidRadius)
+
+            for scale in [1.0, 1.14] {
+                let iconSize = layout.iconSize * scale
+                let dotRect = RadialLayout.runningDotRect(
+                    iconCenter: iconCenter,
+                    iconSize: iconSize,
+                    baseIconSize: layout.iconSize,
+                    innerRadius: layout.innerRadius,
+                    outerRadius: layout.outerRadius
+                )
+                #expect(abs(dotRect.midX - iconCenter.x) < 0.001)
+                #expect(dotRect.midY < iconCenter.y)
+                #expect(dotRect.width >= 3.5 && dotRect.width <= 5.0)
+                #expect(abs(dotRect.width - dotRect.height) < 0.001)
+                #expect(dotRect.minY >= iconCenter.y - ringHalfWidth)
+            }
+        }
+    }
+
+    @Test("RadialAppStore.moveItem reorders items cleanly for valid drag drops")
+    func radialAppListDragMove() {
+        var items = ["A", "B", "C", "D"]
+        #expect(RadialAppStore.moveItem(&items, from: 0, toDropRow: 2) == true)
+        #expect(items == ["B", "A", "C", "D"])
+
+        #expect(RadialAppStore.moveItem(&items, from: 0, toDropRow: 4) == true)
+        #expect(items == ["A", "C", "D", "B"])
+
+        #expect(RadialAppStore.moveItem(&items, from: 3, toDropRow: 1) == true)
+        #expect(items == ["A", "B", "C", "D"])
+
+        #expect(RadialAppStore.moveItem(&items, from: 3, toDropRow: 0) == true)
+        #expect(items == ["D", "A", "B", "C"])
+    }
+
+    @Test("RadialAppStore.moveItem rejects no-op and out-of-bounds drops")
+    func radialAppListDragMoveRejectsInvalid() {
+        var items = ["A", "B", "C"]
+        #expect(RadialAppStore.moveItem(&items, from: 1, toDropRow: 1) == false)
+        #expect(RadialAppStore.moveItem(&items, from: 1, toDropRow: 2) == false)
+        #expect(RadialAppStore.moveItem(&items, from: -1, toDropRow: 0) == false)
+        #expect(RadialAppStore.moveItem(&items, from: 3, toDropRow: 0) == false)
+        #expect(RadialAppStore.moveItem(&items, from: 0, toDropRow: -1) == false)
+        #expect(RadialAppStore.moveItem(&items, from: 0, toDropRow: 4) == false)
+        #expect(items == ["A", "B", "C"])
+    }
+
+    @Test("RadialAppStore.normalizedDropRow converts on-row drops to insertion rows")
+    func radialAppListNormalizedDropRow() {
+        #expect(RadialAppStore.normalizedDropRow(sourceRow: 0, proposedRow: 2, isOnRow: false) == 2)
+        #expect(RadialAppStore.normalizedDropRow(sourceRow: 0, proposedRow: 2, isOnRow: true) == 3)
+        #expect(RadialAppStore.normalizedDropRow(sourceRow: 3, proposedRow: 1, isOnRow: true) == 1)
+    }
+
+    @Test("PermissionService maps Automation OSStatus codes and exposes valid settings URLs")
+    func permissionServiceStatusAndURLs() {
+        typealias Status = PermissionService.AutomationPermissionStatus
+
+        #expect(Status.from(osStatus: noErr) == .authorized)
+        #expect(Status.from(osStatus: noErr).isAuthorized == true)
+
+        #expect(Status.from(osStatus: OSStatus(errAEEventNotPermitted)) == .denied)
+        #expect(Status.from(osStatus: OSStatus(errAEEventNotPermitted)).isAuthorized == false)
+
+        #expect(Status.from(osStatus: OSStatus(errAEEventWouldRequireUserConsent)) == .notDetermined)
+        #expect(Status.from(osStatus: OSStatus(errAEEventWouldRequireUserConsent)).isAuthorized == false)
+
+        #expect(Status.from(osStatus: OSStatus(-600)) == .unavailable)
+        #expect(Status.from(osStatus: OSStatus(-600)).isAuthorized == false)
+
+        #expect(URL(string: PermissionService.accessibilitySettingsURLString)?.scheme == "x-apple.systempreferences")
+        #expect(URL(string: PermissionService.automationSettingsURLString)?.scheme == "x-apple.systempreferences")
     }
 }

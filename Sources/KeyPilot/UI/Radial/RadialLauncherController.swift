@@ -16,6 +16,8 @@ final class RadialLauncherController {
     private var keyEventTap: CFMachPort?
     private var keyEventTapRunLoopSource: CFRunLoopSource?
     private var appActivationObserver: NSObjectProtocol?
+    private var appLaunchObserver: NSObjectProtocol?
+    private var appTerminateObserver: NSObjectProtocol?
     private var holdPollTimer: Timer?
     private var isHoldSession = false
     private var holdKeyCode: UInt32 = 0
@@ -92,6 +94,14 @@ final class RadialLauncherController {
         overlayView.needsDisplay = true
     }
 
+    private func refreshRunningApps() {
+        let snapshots = RadialRunningAppMatcher.currentRunningSnapshots()
+        overlayView.runningIndices = RadialRunningAppMatcher.runningIndices(
+            for: overlayView.items,
+            runningApps: snapshots
+        )
+    }
+
     func toggleAtMouseLocation() {
         if panel.isVisible {
             dismiss(animated: true)
@@ -145,6 +155,7 @@ final class RadialLauncherController {
         overlayView.innerRadius = innerRadius
         overlayView.baseIconSize = layout.iconSize
         overlayView.items = items
+        refreshRunningApps()
 
         panel.setContentSize(NSSize(width: panelSize, height: panelSize))
         containerView.frame = NSRect(x: 0, y: 0, width: panelSize, height: panelSize)
@@ -383,6 +394,22 @@ final class RadialLauncherController {
             guard let self, self.panel.isVisible else { return }
             self.dismiss(animated: true)
         }
+        appLaunchObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didLaunchApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.refreshRunningApps()
+        }
+        appTerminateObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didTerminateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.panel.isVisible else { return }
+            self.refreshRunningApps()
+        }
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         ) { [weak self] _ in
@@ -433,6 +460,14 @@ final class RadialLauncherController {
         if let observer = appActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
             appActivationObserver = nil
+        }
+        if let observer = appLaunchObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            appLaunchObserver = nil
+        }
+        if let observer = appTerminateObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+            appTerminateObserver = nil
         }
         if let monitor = globalMouseMonitor {
             NSEvent.removeMonitor(monitor)

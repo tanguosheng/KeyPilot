@@ -51,6 +51,27 @@ enum RadialAppStore {
         UserDefaults.standard.set(data, forKey: storageKey)
     }
 
+    @discardableResult
+    static func moveItem<T>(_ items: inout [T], from sourceIndex: Int, toDropRow dropRow: Int) -> Bool {
+        guard items.indices.contains(sourceIndex),
+              dropRow >= 0 && dropRow <= items.count else {
+            return false
+        }
+        let targetIndex = sourceIndex < dropRow ? dropRow - 1 : dropRow
+        guard targetIndex != sourceIndex,
+              targetIndex >= 0 && targetIndex < items.count else {
+            return false
+        }
+        let item = items.remove(at: sourceIndex)
+        items.insert(item, at: targetIndex)
+        return true
+    }
+
+    static func normalizedDropRow(sourceRow: Int, proposedRow: Int, isOnRow: Bool) -> Int {
+        guard isOnRow else { return proposedRow }
+        return sourceRow < proposedRow ? proposedRow + 1 : proposedRow
+    }
+
     /// Seeds the palette with a handful of built-in macOS apps on first run so
     /// the wheel is immediately usable before the user customizes it.
     private static func defaultApps() -> [RadialAppItem] {
@@ -75,5 +96,84 @@ enum RadialAppStore {
                 bundleIdentifier: bundleID
             )
         }
+    }
+}
+
+struct RadialRunningAppSnapshot: Equatable {
+    let bundleIdentifier: String?
+    let bundlePath: String?
+    let isTerminated: Bool
+    let isBackgroundOnly: Bool
+
+    init(
+        bundleIdentifier: String?,
+        bundlePath: String?,
+        isTerminated: Bool = false,
+        isBackgroundOnly: Bool = false
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.bundlePath = bundlePath
+        self.isTerminated = isTerminated
+        self.isBackgroundOnly = isBackgroundOnly
+    }
+
+    init(_ app: NSRunningApplication) {
+        self.bundleIdentifier = app.bundleIdentifier
+        self.bundlePath = app.bundleURL?.standardizedFileURL.path
+        self.isTerminated = app.isTerminated
+        self.isBackgroundOnly = (app.activationPolicy == .prohibited)
+    }
+}
+
+enum RadialRunningAppMatcher {
+    static func currentRunningSnapshots() -> [RadialRunningAppSnapshot] {
+        NSWorkspace.shared.runningApplications.map(RadialRunningAppSnapshot.init)
+    }
+
+    static func runningIndices(
+        for items: [RadialAppItem],
+        runningApps: [RadialRunningAppSnapshot]
+    ) -> Set<Int> {
+        var runningBundleIDs = Set<String>()
+        var runningPaths = Set<String>()
+
+        for app in runningApps where !app.isTerminated && !app.isBackgroundOnly {
+            if let bundleID = normalizedBundleIdentifier(app.bundleIdentifier) {
+                runningBundleIDs.insert(bundleID)
+            }
+            if let path = normalizedPath(app.bundlePath) {
+                runningPaths.insert(path)
+            }
+        }
+
+        var indices = Set<Int>()
+        for (index, item) in items.enumerated() {
+            if let bundleID = normalizedBundleIdentifier(item.bundleIdentifier),
+               runningBundleIDs.contains(bundleID) {
+                indices.insert(index)
+                continue
+            }
+            if let path = normalizedPath(item.appPath),
+               runningPaths.contains(path) {
+                indices.insert(index)
+            }
+        }
+        return indices
+    }
+
+    private static func normalizedBundleIdentifier(_ bundleIdentifier: String?) -> String? {
+        guard let trimmed = bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed.lowercased()
+    }
+
+    private static func normalizedPath(_ path: String?) -> String? {
+        guard let trimmed = path?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        return URL(fileURLWithPath: trimmed).standardizedFileURL.path
     }
 }

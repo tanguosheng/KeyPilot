@@ -3,11 +3,20 @@ import AppKit
 final class StatusBarController: NSObject {
     private let onOpenSettings: () -> Void
     private let onOpenAbout: () -> Void
+    private let isHotKeysPaused: () -> Bool
+    private let onTogglePauseHotKeys: () -> Void
     private var statusItem: NSStatusItem?
 
-    init(onOpenSettings: @escaping () -> Void, onOpenAbout: @escaping () -> Void) {
+    init(
+        onOpenSettings: @escaping () -> Void,
+        onOpenAbout: @escaping () -> Void,
+        isHotKeysPaused: @escaping () -> Bool,
+        onTogglePauseHotKeys: @escaping () -> Void
+    ) {
         self.onOpenSettings = onOpenSettings
         self.onOpenAbout = onOpenAbout
+        self.isHotKeysPaused = isHotKeysPaused
+        self.onTogglePauseHotKeys = onTogglePauseHotKeys
         super.init()
         setVisible(AppSettings.showsStatusBarIcon)
     }
@@ -27,15 +36,23 @@ final class StatusBarController: NSObject {
                 button.target = self
                 button.action = #selector(handleClick(_:))
                 button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-                button.toolTip = "KeyPilot：点击打开设置，右键查看更多"
             }
             statusItem = item
+            refreshPausedState()
         } else {
             if let statusItem = statusItem {
                 NSStatusBar.system.removeStatusItem(statusItem)
             }
             statusItem = nil
         }
+    }
+
+    func refreshPausedState() {
+        let paused = isHotKeysPaused()
+        statusItem?.button?.appearsDisabled = paused
+        statusItem?.button?.toolTip = paused
+            ? "KeyPilot（已暂停快捷键）：点击打开设置，右键恢复"
+            : "KeyPilot：点击打开设置，右键查看更多"
     }
 
     @objc private func handleClick(_ sender: Any?) {
@@ -49,6 +66,16 @@ final class StatusBarController: NSObject {
     private func showMenu() {
         guard let statusItem = statusItem else { return }
         let menu = NSMenu()
+
+        let pauseItem = NSMenuItem(
+            title: "暂停快捷键",
+            action: #selector(togglePauseHotKeys),
+            keyEquivalent: ""
+        )
+        pauseItem.target = self
+        pauseItem.state = isHotKeysPaused() ? .on : .off
+        menu.addItem(pauseItem)
+        menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
         settingsItem.target = self
@@ -68,6 +95,7 @@ final class StatusBarController: NSObject {
         statusItem.menu = nil
     }
 
+    @objc private func togglePauseHotKeys() { onTogglePauseHotKeys() }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func openAbout() { onOpenAbout() }
     @objc private func quit() { NSApp.terminate(nil) }

@@ -62,4 +62,25 @@ struct RadialLayout {
             iconSize: finalIcon
         )
     }
+
+    static func runningDotRect(
+        iconCenter: CGPoint,
+        iconSize: CGFloat,
+        baseIconSize: CGFloat,
+        innerRadius: CGFloat,
+        outerRadius: CGFloat
+    ) -> CGRect {
+        let dotDiameter = min(5.0, max(3.5, (baseIconSize * 0.05 * 2).rounded() / 2))
+        let ringHalfWidth = (outerRadius - innerRadius) / 2
+        let maxOffset = max(0, ringHalfWidth - dotDiameter / 2 - 4)
+        let desiredOffset = iconSize * 0.47 + dotDiameter * 0.5
+        let dotOffset = min(desiredOffset, maxOffset)
+
+        return CGRect(
+            x: iconCenter.x - dotDiameter / 2,
+            y: iconCenter.y - dotOffset - dotDiameter / 2,
+            width: dotDiameter,
+            height: dotDiameter
+        )
+    }
 }

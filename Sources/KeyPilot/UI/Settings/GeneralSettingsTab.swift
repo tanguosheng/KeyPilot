@@ -17,8 +17,35 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
     private var toastBackgroundWell: NSColorWell?
     private var toastTextWell: NSColorWell?
     private var statusIconCheckbox: NSButton?
+    private var accessibilityStatusIcon: NSImageView?
+    private var accessibilityStatusLabel: NSTextField?
+    private var accessibilityActionButton: NSButton?
+    private var automationStatusIcon: NSImageView?
+    private var automationStatusLabel: NSTextField?
+    private var automationActionButton: NSButton?
     private var copyEmailButton: NSButton?
     private var copyEmailGeneration = 0
+    private var appActiveObserver: NSObjectProtocol?
+    private var permissionCheckGeneration = 0
+    private var lastAccessibilityTrusted: Bool?
+
+    override init() {
+        super.init()
+        appActiveObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, self.statusIconCheckbox?.window?.isVisible == true else { return }
+            self.refreshPermissionStatuses()
+        }
+    }
+
+    deinit {
+        if let appActiveObserver {
+            NotificationCenter.default.removeObserver(appActiveObserver)
+        }
+    }
 
     func buildView(innerWidth: CGFloat) -> NSView {
         let showToastCheckbox = NSButton(
@@ -56,15 +83,26 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         )
         let menuBarSection = SettingsUI.makeSection("菜单栏", rows: [showIconCheckbox, statusIconHint])
 
+        let permissionSection = makePermissionsSection()
+
         let divider = NSBox()
         divider.boxType = .separator
 
         let aboutSection = makeAboutSection()
 
-        return SettingsUI.makeTabContainer(
-            sections: [toastSection, menuBarSection, divider, aboutSection],
+        for section in [toastSection, menuBarSection, aboutSection] {
+            if let body = section.arrangedSubviews.last as? NSStackView {
+                body.spacing = 7
+            }
+            section.spacing = 5
+        }
+
+        let container = makeCompactTabContainer(
+            sections: [toastSection, menuBarSection, permissionSection, divider, aboutSection],
             width: innerWidth
         )
+        refreshPermissionStatuses()
+        return container
     }
 
     func reloadFromSaved() {
@@ -75,6 +113,7 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         toastTextWell?.color = AppSettings.toastTextColor
         statusIconCheckbox?.state = AppSettings.showsStatusBarIcon ? .on : .off
         updateToastControlsEnabled()
+        refreshPermissionStatuses()
     }
 
     func applyDefaults() {
@@ -204,6 +243,185 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
 
     @objc private func toggleStatusBarIcon(_ sender: NSButton) {
         delegate?.tabDidMarkChanged()
+    }
+
+    // MARK: - Permissions Section
+
+    private func makeCompactTabContainer(sections: [NSView], width: CGFloat) -> NSView {
+        let container = NSView()
+        let stack = NSStackView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 12
+
+        for section in sections {
+            stack.addArrangedSubview(section)
+            section.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+
+        container.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 10),
+            stack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            stack.widthAnchor.constraint(equalToConstant: width),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor),
+        ])
+        return container
+    }
+
+    private func makePermissionsSection() -> NSStackView {
+        let titleLabel = SettingsUI.headerLabel("系统权限")
+        let refreshButton = SettingsUI.makeIconButton(
+            symbolName: "arrow.clockwise",
+            toolTip: "重新检测权限状态",
+            target: self,
+            action: #selector(refreshPermissionsClicked),
+            tag: 0
+        )
+        refreshButton.contentTintColor = .secondaryLabelColor
+        let headerRow = NSStackView(views: [titleLabel, SettingsUI.trailingSpacer(), refreshButton])
+        headerRow.orientation = .horizontal
+        headerRow.alignment = .centerY
+
+        let (accessibilityRow, accIcon, accLabel, accButton) = makePermissionRow(
+            title: "辅助功能",
+            toolTip: "用于窗口控制、最小化恢复及单修饰键长按唤出应用圆盘",
+            action: #selector(openAccessibilitySettings)
+        )
+        accessibilityStatusIcon = accIcon
+        accessibilityStatusLabel = accLabel
+        accessibilityActionButton = accButton
+
+        let (automationRow, autoIcon, autoLabel, autoButton) = makePermissionRow(
+            title: "自动化（访达）",
+            toolTip: "用于通过快捷键每次新开一个访达窗口",
+            action: #selector(openAutomationSettings)
+        )
+        automationStatusIcon = autoIcon
+        automationStatusLabel = autoLabel
+        automationActionButton = autoButton
+
+        let body = NSStackView(views: [accessibilityRow, automationRow])
+        body.orientation = .vertical
+        body.alignment = .leading
+        body.spacing = 6
+        accessibilityRow.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+        automationRow.widthAnchor.constraint(equalTo: body.widthAnchor).isActive = true
+
+        let section = NSStackView(views: [headerRow, body])
+        section.orientation = .vertical
+        section.alignment = .leading
+        section.spacing = 5
+        headerRow.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
+        body.widthAnchor.constraint(equalTo: section.widthAnchor).isActive = true
+        return section
+    }
+
+    private func makePermissionRow(
+        title: String,
+        toolTip: String,
+        action: Selector
+    ) -> (row: NSStackView, icon: NSImageView, label: NSTextField, button: NSButton) {
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 13)
+        titleLabel.toolTip = toolTip
+        titleLabel.widthAnchor.constraint(equalToConstant: 112).isActive = true
+
+        let statusIcon = NSImageView()
+        statusIcon.translatesAutoresizingMaskIntoConstraints = false
+        statusIcon.widthAnchor.constraint(equalToConstant: 14).isActive = true
+        statusIcon.heightAnchor.constraint(equalToConstant: 14).isActive = true
+
+        let statusLabel = NSTextField(labelWithString: "")
+        statusLabel.font = .systemFont(ofSize: 12)
+
+        let actionButton = NSButton(title: "前往设置", target: self, action: action)
+        actionButton.bezelStyle = .rounded
+        actionButton.controlSize = .small
+        actionButton.toolTip = "打开系统设置对应隐私页面进行授权"
+
+        let row = NSStackView(views: [
+            titleLabel,
+            statusIcon,
+            statusLabel,
+            SettingsUI.trailingSpacer(),
+            actionButton,
+        ])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 6
+        row.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        return (row, statusIcon, statusLabel, actionButton)
+    }
+
+    func refreshPermissionStatuses() {
+        let accessibilityTrusted = PermissionService.isAccessibilityTrusted(prompt: false)
+        applyPermissionRowState(
+            authorized: accessibilityTrusted,
+            unauthorizedTooltip: "未获得辅助功能权限，请前往系统设置勾选 KeyPilot（重签或更新后需重新勾选）",
+            iconView: accessibilityStatusIcon,
+            statusLabel: accessibilityStatusLabel,
+            actionButton: accessibilityActionButton
+        )
+        if lastAccessibilityTrusted == false && accessibilityTrusted && !HotKeyManager.shared.isPaused {
+            _ = HotKeyManager.shared.applyHotKeys()
+        }
+        lastAccessibilityTrusted = accessibilityTrusted
+
+        permissionCheckGeneration += 1
+        let generation = permissionCheckGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = PermissionService.finderAutomationStatus(askUserIfNeeded: false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.permissionCheckGeneration == generation else { return }
+                let unauthorizedTooltip: String
+                if status == .denied {
+                    unauthorizedTooltip = "已被系统拒绝，请前往系统设置勾选 KeyPilot 下的“访达”"
+                } else {
+                    unauthorizedTooltip = "尚未授权或签名变更后需重新勾选，请前往系统设置确认"
+                }
+                self.applyPermissionRowState(
+                    authorized: status.isAuthorized,
+                    unauthorizedTooltip: unauthorizedTooltip,
+                    iconView: self.automationStatusIcon,
+                    statusLabel: self.automationStatusLabel,
+                    actionButton: self.automationActionButton
+                )
+            }
+        }
+    }
+
+    private func applyPermissionRowState(
+        authorized: Bool,
+        unauthorizedTooltip: String,
+        iconView: NSImageView?,
+        statusLabel: NSTextField?,
+        actionButton: NSButton?
+    ) {
+        let symbolName = authorized ? "checkmark.circle.fill" : "exclamationmark.circle.fill"
+        if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: authorized ? "已授权" : "未授权")?
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .medium)) {
+            iconView?.image = symbol
+        }
+        iconView?.contentTintColor = authorized ? .systemGreen : .systemOrange
+        statusLabel?.stringValue = authorized ? "已授权" : "未授权"
+        statusLabel?.textColor = authorized ? .secondaryLabelColor : .systemOrange
+        statusLabel?.toolTip = authorized ? nil : unauthorizedTooltip
+        actionButton?.isHidden = authorized
+    }
+
+    @objc private func refreshPermissionsClicked() {
+        refreshPermissionStatuses()
+    }
+
+    @objc private func openAccessibilitySettings() {
+        PermissionService.openAccessibilitySettings()
+    }
+
+    @objc private func openAutomationSettings() {
+        PermissionService.openAutomationSettings()
     }
 
     // MARK: - About Section

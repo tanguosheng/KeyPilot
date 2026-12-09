@@ -265,6 +265,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         }
         window?.toolbar?.selectedItemIdentifier = toolbarItemIdentifiers[index]
         tabView?.selectTabViewItem(at: index)
+        if index == SettingsTab.general.rawValue {
+            generalTab.refreshPermissionStatuses()
+        }
     }
 
     // MARK: - Actions

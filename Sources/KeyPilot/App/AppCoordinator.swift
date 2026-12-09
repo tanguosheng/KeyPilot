@@ -11,6 +11,12 @@ final class AppCoordinator {
         },
         onOpenAbout: { [weak self] in
             self?.openAbout()
+        },
+        isHotKeysPaused: {
+            HotKeyManager.shared.isPaused
+        },
+        onTogglePauseHotKeys: { [weak self] in
+            self?.togglePauseHotKeys()
         }
     )
 
@@ -32,6 +38,15 @@ final class AppCoordinator {
 
     private func openAbout() {
         settingsController().show(tab: .general)
+    }
+
+    private func togglePauseHotKeys() {
+        let nextPaused = !HotKeyManager.shared.isPaused
+        let failures = HotKeyManager.shared.setPaused(nextPaused)
+        statusBarController.refreshPausedState()
+        if !nextPaused && !failures.isEmpty {
+            settingsController().reportRegistrationFailures(failures)
+        }
     }
 
     func start() {

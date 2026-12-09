@@ -13,6 +13,7 @@ final class HotKeyManager {
     private var registeredCustomHotKeys: [UInt32: CustomAppHotKey] = [:]
     private var customRepeatGates: [UInt32: HotKeyReleaseGate] = [:]
     private var isHandlerInstalled = false
+    private(set) var isPaused = false
 
     private init() {}
 
@@ -45,12 +46,29 @@ final class HotKeyManager {
         customRepeatGates.removeAll()
     }
 
+    @discardableResult
+    func setPaused(_ paused: Bool) -> [String] {
+        guard isPaused != paused else { return [] }
+        isPaused = paused
+        if paused {
+            unregisterAll()
+            DispatchQueue.main.async {
+                if RadialLauncherController.shared.isVisible {
+                    RadialLauncherController.shared.dismiss(animated: false)
+                }
+            }
+            return []
+        }
+        return applyHotKeys()
+    }
+
     /// Registers only the enabled features with their configured combinations.
     /// Returns the titles of features the system refused, normally because another
     /// app owns the same combination.
     @discardableResult
     func applyHotKeys() -> [String] {
         unregisterAll()
+        guard !isPaused else { return [] }
         var failures: [String] = []
 
         for id in HotKeyID.allCases where HotKeySettings.isEnabled(id) {
@@ -112,7 +130,7 @@ final class HotKeyManager {
     }
 
     private func handleEvent(_ event: EventRef?) -> OSStatus {
-        guard let event else { return OSStatus(eventNotHandledErr) }
+        guard !isPaused, let event else { return OSStatus(eventNotHandledErr) }
         var hotKeyID = EventHotKeyID()
         let status = GetEventParameter(
             event,

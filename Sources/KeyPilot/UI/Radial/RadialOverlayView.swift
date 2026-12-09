@@ -24,6 +24,13 @@ final class RadialOverlayView: NSView {
     var outerRadius: CGFloat = 130
     var innerRadius: CGFloat = 42
     var baseIconSize: CGFloat = 58
+    var runningIndices: Set<Int> = [] {
+        didSet {
+            if oldValue != runningIndices {
+                needsDisplay = true
+            }
+        }
+    }
     var onSelectApp: ((RadialAppItem) -> Void)?
     var onDismiss: (() -> Void)?
 
@@ -125,6 +132,24 @@ final class RadialOverlayView: NSView {
         return Int(floor(shifted / sectorAngle)) % items.count
     }
 
+    private func runningDotStyle(isHovered: Bool) -> (fill: CGColor, shadow: CGColor?) {
+        if let srgb = AppSettings.radialBackgroundColor.usingColorSpace(.sRGB) {
+            let luminance = 0.2126 * srgb.redComponent
+                + 0.7152 * srgb.greenComponent
+                + 0.0722 * srgb.blueComponent
+            if srgb.alphaComponent > 0.5 && luminance > 0.72 {
+                return (
+                    NSColor.black.withAlphaComponent(isHovered ? 0.82 : 0.62).cgColor,
+                    nil
+                )
+            }
+        }
+        return (
+            NSColor.white.withAlphaComponent(isHovered ? 0.96 : 0.84).cgColor,
+            NSColor.black.withAlphaComponent(0.32).cgColor
+        )
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.setShouldAntialias(true)
@@ -196,6 +221,26 @@ final class RadialOverlayView: NSView {
                     ctx.restoreGState()
                 } else {
                     icons[i].draw(in: rect)
+                }
+
+                if runningIndices.contains(i) {
+                    let dotRect = RadialLayout.runningDotRect(
+                        iconCenter: iconCenter,
+                        iconSize: size,
+                        baseIconSize: baseIconSize,
+                        innerRadius: innerRadius,
+                        outerRadius: outerRadius
+                    )
+                    let dotStyle = runningDotStyle(isHovered: isHovered)
+                    ctx.saveGState()
+                    if let shadow = dotStyle.shadow {
+                        ctx.setShadow(offset: CGSize(width: 0, height: -0.5),
+                                      blur: 2.5,
+                                      color: shadow)
+                    }
+                    ctx.setFillColor(dotStyle.fill)
+                    ctx.fillEllipse(in: dotRect)
+                    ctx.restoreGState()
                 }
             }
         }

@@ -1,7 +1,9 @@
 import AppKit
 import UniformTypeIdentifiers
 
-final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
+final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+    private static let dragPasteboardType = NSPasteboard.PasteboardType("local.tgs.keypilot.radial-app-row")
+
     let tabTitle = "应用圆盘"
     let tabSymbolName = "circle.grid.cross"
     weak var delegate: SettingsTabDelegate? {
@@ -10,8 +12,9 @@ final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
 
     private let rowGroup = BuiltInHotKeyRowGroup()
     private var pendingRadialApps: [RadialAppItem] = RadialAppStore.load()
-    private var radialAppsListStack: NSStackView?
+    private var radialAppsTableView: NSTableView?
     private var radialAppsEmptyLabel: NSTextField?
+    private var iconCache: [String: NSImage] = [:]
     private var triggerModePopup: NSPopUpButton?
     private var positionModePopup: NSPopUpButton?
     private var launchOnReleaseCheckbox: NSButton?
@@ -135,7 +138,7 @@ final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         let divider = NSBox()
         divider.boxType = .separator
 
-        let listTitle = SettingsUI.headerLabel("圆盘应用（按顺时针排列）")
+        let listTitle = SettingsUI.headerLabel("圆盘应用（按顺时针排列，可拖拽排序）")
         let addButton = NSButton(title: "+ 添加应用…", target: self, action: #selector(addRadialApp))
         addButton.bezelStyle = .rounded
         addButton.controlSize = .small
@@ -153,26 +156,29 @@ final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         scrollView.hasHorizontalScroller = false
         scrollView.autohidesScrollers = true
 
-        let docView = FlippedView()
-        docView.translatesAutoresizingMaskIntoConstraints = false
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("RadialAppColumn"))
+        column.resizingMask = .autoresizingMask
 
-        let listStack = NSStackView()
-        listStack.translatesAutoresizingMaskIntoConstraints = false
-        listStack.orientation = .vertical
-        listStack.alignment = .leading
-        listStack.spacing = 6
-        docView.addSubview(listStack)
-        radialAppsListStack = listStack
+        let tableView = NSTableView()
+        tableView.addTableColumn(column)
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        tableView.headerView = nil
+        tableView.style = .plain
+        tableView.backgroundColor = .clear
+        tableView.rowHeight = 26
+        tableView.intercellSpacing = NSSize(width: 0, height: 2)
+        tableView.selectionHighlightStyle = .none
+        tableView.usesAlternatingRowBackgroundColors = false
+        tableView.focusRingType = .none
+        tableView.dataSource = self
+        tableView.delegate = self
+        tableView.draggingDestinationFeedbackStyle = .regular
+        tableView.registerForDraggedTypes([Self.dragPasteboardType])
+        tableView.setDraggingSourceOperationMask(.move, forLocal: true)
+        tableView.setDraggingSourceOperationMask([], forLocal: false)
+        radialAppsTableView = tableView
 
-        NSLayoutConstraint.activate([
-            listStack.leadingAnchor.constraint(equalTo: docView.leadingAnchor),
-            listStack.trailingAnchor.constraint(equalTo: docView.trailingAnchor, constant: -16),
-            listStack.topAnchor.constraint(equalTo: docView.topAnchor),
-            listStack.bottomAnchor.constraint(equalTo: docView.bottomAnchor),
-        ])
-
-        scrollView.documentView = docView
-        docView.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor).isActive = true
+        scrollView.documentView = tableView
         scrollView.setContentHuggingPriority(.defaultLow, for: .vertical)
         scrollView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
 
@@ -181,6 +187,12 @@ final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
         emptyLabel.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.addSubview(emptyLabel)
+        NSLayoutConstraint.activate([
+            emptyLabel.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 12),
+            emptyLabel.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            emptyLabel.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+        ])
         radialAppsEmptyLabel = emptyLabel
 
         let hint = NSTextField(wrappingLabelWithString:
@@ -301,37 +313,99 @@ final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
     }
 
     private func rebuildList() {
-        guard let listStack = radialAppsListStack else { return }
-        for subview in listStack.arrangedSubviews {
-            listStack.removeArrangedSubview(subview)
-            subview.removeFromSuperview()
-        }
-
-        if pendingRadialApps.isEmpty {
-            if let emptyLabel = radialAppsEmptyLabel {
-                emptyLabel.isHidden = false
-                listStack.addArrangedSubview(emptyLabel)
-                emptyLabel.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
-            }
-        } else {
-            radialAppsEmptyLabel?.isHidden = true
-            for (index, item) in pendingRadialApps.enumerated() {
-                let row = makeRadialAppRow(for: item, index: index, total: pendingRadialApps.count)
-                listStack.addArrangedSubview(row)
-                row.widthAnchor.constraint(equalTo: listStack.widthAnchor).isActive = true
-            }
-        }
+        radialAppsEmptyLabel?.isHidden = !pendingRadialApps.isEmpty
+        radialAppsTableView?.reloadData()
     }
 
-    private func makeRadialAppRow(for item: RadialAppItem, index: Int, total: Int) -> NSStackView {
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        pendingRadialApps.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard pendingRadialApps.indices.contains(row) else { return nil }
+        return makeRadialAppCellView(
+            for: pendingRadialApps[row],
+            index: row,
+            total: pendingRadialApps.count
+        )
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard pendingRadialApps.count > 1, pendingRadialApps.indices.contains(row) else { return nil }
+        let item = NSPasteboardItem()
+        item.setString(String(row), forType: Self.dragPasteboardType)
+        return item
+    }
+
+    func tableView(_ tableView: NSTableView,
+                   validateDrop info: NSDraggingInfo,
+                   proposedRow row: Int,
+                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        guard pendingRadialApps.count > 1,
+              info.draggingSource as? NSTableView === tableView,
+              let rawRow = info.draggingPasteboard.string(forType: Self.dragPasteboardType),
+              let sourceRow = Int(rawRow),
+              pendingRadialApps.indices.contains(sourceRow) else {
+            return []
+        }
+        let targetDropRow = RadialAppStore.normalizedDropRow(
+            sourceRow: sourceRow,
+            proposedRow: row,
+            isOnRow: dropOperation == .on
+        )
+        if dropOperation == .on || targetDropRow != row {
+            tableView.setDropRow(targetDropRow, dropOperation: .above)
+        }
+        if targetDropRow == sourceRow || targetDropRow == sourceRow + 1 {
+            return []
+        }
+        return .move
+    }
+
+    func tableView(_ tableView: NSTableView,
+                   acceptDrop info: NSDraggingInfo,
+                   row: Int,
+                   dropOperation: NSTableView.DropOperation) -> Bool {
+        guard info.draggingSource as? NSTableView === tableView,
+              let rawRow = info.draggingPasteboard.string(forType: Self.dragPasteboardType),
+              let sourceRow = Int(rawRow) else {
+            return false
+        }
+        guard RadialAppStore.moveItem(&pendingRadialApps, from: sourceRow, toDropRow: row) else {
+            return false
+        }
+        rebuildList()
+        delegate?.tabDidMarkChanged()
+        return true
+    }
+
+    private func makeRadialAppCellView(for item: RadialAppItem, index: Int, total: Int) -> NSView {
+        let dragHandle = NSImageView()
+        dragHandle.translatesAutoresizingMaskIntoConstraints = false
+        if let handleImage = NSImage(systemSymbolName: "line.3.horizontal", accessibilityDescription: "拖动可调整顺序")?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .regular)) {
+            dragHandle.image = handleImage
+        }
+        dragHandle.contentTintColor = .tertiaryLabelColor
+        dragHandle.toolTip = "拖动可调整顺序"
+        dragHandle.widthAnchor.constraint(equalToConstant: 12).isActive = true
+        dragHandle.heightAnchor.constraint(equalToConstant: 12).isActive = true
+
         let indexLabel = NSTextField(labelWithString: "\(index + 1).")
         indexLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         indexLabel.textColor = .secondaryLabelColor
         indexLabel.alignment = .right
         indexLabel.widthAnchor.constraint(equalToConstant: 20).isActive = true
 
-        let icon = NSWorkspace.shared.icon(forFile: item.appPath)
-        icon.size = NSSize(width: 18, height: 18)
+        let icon: NSImage
+        if let cached = iconCache[item.appPath] {
+            icon = cached
+        } else {
+            let loaded = NSWorkspace.shared.icon(forFile: item.appPath)
+            loaded.size = NSSize(width: 18, height: 18)
+            iconCache[item.appPath] = loaded
+            icon = loaded
+        }
         let iconView = NSImageView(image: icon)
         iconView.translatesAutoresizingMaskIntoConstraints = false
         iconView.widthAnchor.constraint(equalToConstant: 18).isActive = true
@@ -373,13 +447,22 @@ final class RadialSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         )
 
         let row = NSStackView(views: [
-            indexLabel, iconView, nameLabel, SettingsUI.trailingSpacer(),
+            dragHandle, indexLabel, iconView, nameLabel, SettingsUI.trailingSpacer(),
             topButton, upButton, downButton, bottomButton, deleteButton,
         ])
+        row.translatesAutoresizingMaskIntoConstraints = false
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 6
-        return row
+
+        let cell = NSView()
+        cell.addSubview(row)
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: cell.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -16),
+            row.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
     }
 
     @objc private func changeTriggerMode(_ sender: NSPopUpButton) {
