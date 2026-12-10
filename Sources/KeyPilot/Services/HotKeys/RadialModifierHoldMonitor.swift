@@ -81,25 +81,20 @@ struct RadialModifierHoldState {
     }
 }
 
-/// Detects holding a single modifier key (such as Option) alone for a brief
+/// Detects holding a single modifier key (such as Command or Option) alone for a brief
 /// threshold to open the radial palette, and dismisses (or launches) on release.
 ///
-/// Uses a two-stage CGEventTap for near-zero idle overhead:
-/// 1. `flagsEventTap` only listens to `.flagsChanged` while idle, so normal
-///    typing and mouse clicks never wake the process.
-/// 2. `activeInputTap` listens to `.keyDown` and mouse clicks and is enabled
-///    only while the target modifier is actively held.
+/// Uses a single always-on `CGEventTap` for modifier/key/mouse-down events (excluding
+/// `mouseMoved` so cursor movement incurs zero wakeups) with fast-path state checks on
+/// key and click callbacks, avoiding the race window of dynamically enabling a tap.
 final class RadialModifierHoldMonitor {
     static let shared = RadialModifierHoldMonitor()
 
     private static let modifierKeyCodes: Set<CGKeyCode> = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
 
     private var targetModifier: UInt32 = 0
-    private var flagsEventTap: CFMachPort?
-    private var flagsEventTapSource: CFRunLoopSource?
-    private var activeInputTap: CFMachPort?
-    private var activeInputTapSource: CFRunLoopSource?
-    private var activeInputTapEnabled = false
+    private var eventTap: CFMachPort?
+    private var eventTapSource: CFRunLoopSource?
     private var globalMonitor: Any?
     private var localMonitor: Any?
     private var pendingShowWork: DispatchWorkItem?
@@ -131,11 +126,24 @@ final class RadialModifierHoldMonitor {
         for code in 0..<128 {
             let keyCode = CGKeyCode(code)
             guard !modifierKeyCodes.contains(keyCode) else { continue }
-            if CGEventSource.keyState(.hidSystemState, key: keyCode) {
+            if CGEventSource.keyState(.combinedSessionState, key: keyCode)
+                || CGEventSource.keyState(.hidSystemState, key: keyCode) {
                 return true
             }
         }
         return false
+    }
+
+    func cancelForExternalHotKey() {
+        let cancel = { [weak self] in
+            guard let self else { return }
+            self.apply(self.state.handleOtherKeyPressed(isPanelVisible: RadialLauncherController.shared.isVisible))
+        }
+        if Thread.isMainThread {
+            cancel()
+        } else {
+            DispatchQueue.main.async(execute: cancel)
+        }
     }
 
     static func modifierFlags(from cgFlags: CGEventFlags) -> NSEvent.ModifierFlags {
@@ -147,7 +155,7 @@ final class RadialModifierHoldMonitor {
         return flags
     }
 
-    // MARK: - Two-Stage Event Taps
+    // MARK: - Event Tap
 
     @discardableResult
     private func installEventTaps() -> Bool {
@@ -166,87 +174,48 @@ final class RadialModifierHoldMonitor {
         }
         let userInfo = Unmanaged.passUnretained(self).toOpaque()
 
-        // Stage 1: always-on flagsChanged tap (zero wakeups during normal typing/clicking).
-        let flagsMask: CGEventMask = (1 << CGEventType.flagsChanged.rawValue)
-        guard let flagsTap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: flagsMask,
-            callback: callback,
-            userInfo: userInfo
-        ) else {
-            return false
-        }
-
-        // Stage 2: on-demand keyDown + mouseDown tap, disabled until target modifier is held.
-        let inputMask: CGEventMask =
+        let mask: CGEventMask =
+            (1 << CGEventType.flagsChanged.rawValue) |
             (1 << CGEventType.keyDown.rawValue) |
+            (1 << CGEventType.keyUp.rawValue) |
             (1 << CGEventType.leftMouseDown.rawValue) |
             (1 << CGEventType.rightMouseDown.rawValue) |
             (1 << CGEventType.otherMouseDown.rawValue)
-        guard let inputTap = CGEvent.tapCreate(
+        guard let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
             options: .defaultTap,
-            eventsOfInterest: inputMask,
+            eventsOfInterest: mask,
             callback: callback,
             userInfo: userInfo
         ) else {
-            CFMachPortInvalidate(flagsTap)
             return false
         }
 
-        let flagsSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, flagsTap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), flagsSource, .commonModes)
-        CGEvent.tapEnable(tap: flagsTap, enable: true)
+        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
 
-        let inputSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, inputTap, 0)
-        CFRunLoopAddSource(CFRunLoopGetMain(), inputSource, .commonModes)
-        CGEvent.tapEnable(tap: inputTap, enable: false)
-
-        flagsEventTap = flagsTap
-        flagsEventTapSource = flagsSource
-        activeInputTap = inputTap
-        activeInputTapSource = inputSource
-        activeInputTapEnabled = false
+        eventTap = tap
+        eventTapSource = source
         return true
     }
 
-    private func setActiveInputTapEnabled(_ enabled: Bool) {
-        guard activeInputTapEnabled != enabled, let tap = activeInputTap else { return }
-        activeInputTapEnabled = enabled
-        CGEvent.tapEnable(tap: tap, enable: enabled)
-    }
-
     private func removeEventTaps() {
-        activeInputTapEnabled = false
-        if let tap = activeInputTap {
+        if let tap = eventTap {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
-            activeInputTap = nil
+            eventTap = nil
         }
-        if let source = activeInputTapSource {
+        if let source = eventTapSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            activeInputTapSource = nil
-        }
-        if let tap = flagsEventTap {
-            CGEvent.tapEnable(tap: tap, enable: false)
-            CFMachPortInvalidate(tap)
-            flagsEventTap = nil
-        }
-        if let source = flagsEventTapSource {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-            flagsEventTapSource = nil
+            eventTapSource = nil
         }
     }
 
     private func handleCGEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap = flagsEventTap {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
-            if activeInputTapEnabled, let tap = activeInputTap {
+            if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
             return Unmanaged.passUnretained(event)
@@ -257,11 +226,25 @@ final class RadialModifierHoldMonitor {
             let active = Self.modifierFlags(from: event.flags)
             handleFlagsChanged(active)
         case .keyDown:
+            guard state.isHolding || state.triggeredForCurrentHold || RadialLauncherController.shared.isVisible else {
+                return Unmanaged.passUnretained(event)
+            }
+            let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            if !Self.modifierKeyCodes.contains(keyCode) {
+                apply(state.handleOtherKeyPressed(isPanelVisible: RadialLauncherController.shared.isVisible))
+            }
+        case .keyUp:
+            guard state.isHolding || state.triggeredForCurrentHold else {
+                return Unmanaged.passUnretained(event)
+            }
             let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
             if !Self.modifierKeyCodes.contains(keyCode) {
                 apply(state.handleOtherKeyPressed(isPanelVisible: RadialLauncherController.shared.isVisible))
             }
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            guard state.isHolding && !state.triggeredForCurrentHold else {
+                return Unmanaged.passUnretained(event)
+            }
             apply(state.handleMouseDownBeforeShow())
         default:
             break
@@ -273,7 +256,7 @@ final class RadialModifierHoldMonitor {
 
     private func installNSEventMonitors() {
         removeNSEventMonitors()
-        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             DispatchQueue.main.async {
                 self?.handleNSEvent(event)
@@ -297,15 +280,20 @@ final class RadialModifierHoldMonitor {
     }
 
     private func handleNSEvent(_ event: NSEvent) {
-        // Automatically upgrade to two-stage CGEventTap once Accessibility permission is granted.
-        if flagsEventTap == nil && targetModifier != 0 && installEventTaps() {
+        // Automatically upgrade to CGEventTap once Accessibility permission is granted.
+        if eventTap == nil && targetModifier != 0 && installEventTaps() {
             removeNSEventMonitors()
         }
 
         if event.type != .flagsChanged {
-            if event.type == .keyDown {
+            switch event.type {
+            case .keyDown:
                 apply(state.handleOtherKeyPressed(isPanelVisible: RadialLauncherController.shared.isVisible))
-            } else {
+            case .keyUp:
+                if state.isHolding || state.triggeredForCurrentHold {
+                    apply(state.handleOtherKeyPressed(isPanelVisible: RadialLauncherController.shared.isVisible))
+                }
+            default:
                 apply(state.handleMouseDownBeforeShow())
             }
             return
@@ -319,10 +307,7 @@ final class RadialModifierHoldMonitor {
 
     private func startKeyPoll() {
         keyPollTimer?.invalidate()
-        // When CGEventTap is active, a lighter 25ms HID safety-net poll suffices
-        // (covers any HID-level tap that suppresses keyDown before session tap).
-        let interval: TimeInterval = (activeInputTap != nil) ? 0.025 : 0.015
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.01, repeats: true) { [weak self] _ in
             guard let self else { return }
             guard self.state.isHolding || self.state.triggeredForCurrentHold else {
                 self.stopKeyPoll()
@@ -370,7 +355,6 @@ final class RadialModifierHoldMonitor {
         case .none:
             break
         case .startPendingHold:
-            setActiveInputTapEnabled(true)
             // Catch a key that went down in the same instant as the modifier.
             if Self.isAnyNonModifierKeyDown() {
                 apply(state.handleOtherKeyPressed(isPanelVisible: RadialLauncherController.shared.isVisible))
@@ -384,14 +368,14 @@ final class RadialModifierHoldMonitor {
                 let target = targetFlag()
                 let work = DispatchWorkItem { [weak self] in
                     guard let self else { return }
-                    let liveActive = Self.modifierFlags(from: CGEventSource.flagsState(.hidSystemState))
+                    let sessionActive = Self.modifierFlags(from: CGEventSource.flagsState(.combinedSessionState))
+                    let hidActive = Self.modifierFlags(from: CGEventSource.flagsState(.hidSystemState))
                     let shouldShow = self.state.handleHoldTimerFired(
-                        onlyTargetStillDown: liveActive == target,
+                        onlyTargetStillDown: sessionActive == target && hidActive == target,
                         anyOtherKeyDown: Self.isAnyNonModifierKeyDown()
                     )
                     guard shouldShow else {
                         self.stopKeyPoll()
-                        self.setActiveInputTapEnabled(false)
                         return
                     }
                     RadialLauncherController.shared.showAtMouseLocation(
@@ -408,7 +392,6 @@ final class RadialModifierHoldMonitor {
             pendingShowWork?.cancel()
             pendingShowWork = nil
             stopKeyPoll()
-            setActiveInputTapEnabled(false)
             if dismissVisible {
                 RadialLauncherController.shared.dismiss(animated: true)
             }
@@ -416,7 +399,6 @@ final class RadialModifierHoldMonitor {
             pendingShowWork?.cancel()
             pendingShowWork = nil
             stopKeyPoll()
-            setActiveInputTapEnabled(false)
             if wasTriggered {
                 RadialLauncherController.shared.handleHotKeyReleased()
             } else if shouldToggle {

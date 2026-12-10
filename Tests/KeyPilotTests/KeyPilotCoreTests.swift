@@ -106,6 +106,35 @@ struct KeyPilotCoreTests {
         )
     }
 
+    @Test("RadialModifierHoldState stays cancelled after keyDown+keyUp during hold until modifier is released")
+    func radialHoldStaysCancelledAcrossKeyUpAndSubsequentCombos() {
+        var state = RadialModifierHoldState()
+        #expect(
+            state.handleFlagsChanged(onlyTargetDown: true, targetDown: true, mode: .hold, isPanelVisible: false)
+                == .startPendingHold
+        )
+        // Simulate pressing and releasing C while Command stays held (Cmd+C).
+        #expect(state.handleOtherKeyPressed(isPanelVisible: false) == .cancelHold(dismissVisible: false))
+        #expect(state.handleOtherKeyPressed(isPanelVisible: false) == .none)
+        // Hold timer firing afterwards must not open the radial launcher.
+        #expect(state.handleHoldTimerFired(onlyTargetStillDown: true, anyOtherKeyDown: false) == false)
+        // Continuing to hold Command alone or pressing Cmd+V must not re-arm pending hold.
+        #expect(
+            state.handleFlagsChanged(onlyTargetDown: true, targetDown: true, mode: .hold, isPanelVisible: false)
+                == .none
+        )
+        #expect(state.handleOtherKeyPressed(isPanelVisible: false) == .none)
+        // Releasing Command resets state so the next solo Command hold works again.
+        #expect(
+            state.handleFlagsChanged(onlyTargetDown: false, targetDown: false, mode: .hold, isPanelVisible: false)
+                == .releaseHold(wasTriggered: false, shouldToggle: false)
+        )
+        #expect(
+            state.handleFlagsChanged(onlyTargetDown: true, targetDown: true, mode: .hold, isPanelVisible: false)
+                == .startPendingHold
+        )
+    }
+
     @Test("RadialRunningAppMatcher matches by bundleID, path fallback, and filters inactive apps")
     func radialRunningAppMatching() {
         let items = [

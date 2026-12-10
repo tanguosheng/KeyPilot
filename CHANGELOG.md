@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-12-10
+
+### 修复
+- 修复单修饰键（如 `⌘` / `⌥`）长按触发应用圆盘期间，快速按下组合键（如 `⌘C`、`⌘V`、`⌥Space`）时未能取消导致圆盘仍会弹出的问题：将单修饰键监听合并为单个常驻 `CGEventTap` 并补充 `.keyUp` 监听以消除动态启用竞态；在按键与修饰键状态校验中同时检查 `.combinedSessionState` 与 `.hidSystemState`，并将长按期间的硬件按键轮询间隔收紧至 `10ms`。
+- 修复长按单修饰键期间触发 KeyPilot 自身全局快捷键（如 `⌘E`、`⌘D`、`⌥G` 或自定义应用快捷键）时未联动取消圆盘长按的问题。
+- 新增 `RadialModifierHoldState` 单元测试覆盖长按期间按下并松开组合键后保持取消状态的场景。
+
 ## [0.0.5] - 2026-12-09
 
 ### 新增
@@ -69,7 +76,8 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.5...HEAD
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...HEAD
+[0.0.6]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...v0.0.4
 [0.0.3]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.2...v0.0.3

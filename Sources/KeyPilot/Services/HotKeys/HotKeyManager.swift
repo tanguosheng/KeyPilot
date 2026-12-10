@@ -169,6 +169,10 @@ final class HotKeyManager {
             return noErr
         }
 
+        if id != .radialLauncher {
+            RadialModifierHoldMonitor.shared.cancelForExternalHotKey()
+        }
+
         guard gate(for: id).consume(keyCode: HotKeySettings.keyCode(id)) else {
             return noErr
         }
@@ -226,6 +230,7 @@ final class HotKeyManager {
             customRepeatGates[carbonID]?.rearm()
             return noErr
         }
+        RadialModifierHoldMonitor.shared.cancelForExternalHotKey()
         guard customRepeatGates[carbonID]?.consume(keyCode: keyCode) == true else {
             return noErr
         }
