@@ -1,10 +1,24 @@
 import AppKit
 
+enum FinderOpenMode: String, CaseIterable {
+    case newWindow = "newWindow"
+    case reuseWindowNewTab = "reuseWindowNewTab"
+
+    var title: String {
+        switch self {
+        case .newWindow: return "每次新建窗口"
+        case .reuseWindowNewTab: return "恢复旧窗口并新建标签页"
+        }
+    }
+}
+
 /// General app preferences backed by `UserDefaults.standard`.
 enum AppSettings {
     private enum Keys {
         static let statusBarIcon = "ui.showStatusBarIcon"
         static let finderPath = "finder.openPath"
+        static let finderOpenMode = "finder.openMode"
+        static let finderNewWindowWhenOnlyInOtherSpace = "finder.newWindowWhenOnlyInOtherSpace"
         static let toastHold = "ui.toastHoldMilliseconds"
         static let toastFade = "ui.toastFadeMilliseconds"
         static let toastVisible = "ui.showToast"
@@ -18,6 +32,8 @@ enum AppSettings {
         static let radialHoldDelay = "radial.holdDelayMilliseconds"
     }
 
+    static let defaultFinderOpenMode: FinderOpenMode = .newWindow
+    static let defaultFinderNewWindowWhenOnlyInOtherSpace = true
     static let defaultToastHoldMilliseconds = 600
     static let defaultToastFadeMilliseconds = 200
     static let defaultToastBackgroundColor = NSColor(srgbRed: 0x4C / 255.0,
@@ -50,6 +66,26 @@ enum AppSettings {
         } else {
             UserDefaults.standard.removeObject(forKey: Keys.finderPath)
         }
+    }
+
+    static var finderOpenMode: FinderOpenMode {
+        guard let raw = UserDefaults.standard.string(forKey: Keys.finderOpenMode),
+              let mode = FinderOpenMode(rawValue: raw) else {
+            return defaultFinderOpenMode
+        }
+        return mode
+    }
+
+    static func setFinderOpenMode(_ mode: FinderOpenMode) {
+        UserDefaults.standard.set(mode.rawValue, forKey: Keys.finderOpenMode)
+    }
+
+    static var finderNewWindowWhenOnlyInOtherSpace: Bool {
+        boolValue(forKey: Keys.finderNewWindowWhenOnlyInOtherSpace, default: defaultFinderNewWindowWhenOnlyInOtherSpace)
+    }
+
+    static func setFinderNewWindowWhenOnlyInOtherSpace(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Keys.finderNewWindowWhenOnlyInOtherSpace)
     }
 
     static var unminimizeActivatedApp: Bool {

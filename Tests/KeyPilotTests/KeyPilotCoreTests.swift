@@ -282,4 +282,282 @@ struct KeyPilotCoreTests {
         #expect(URL(string: PermissionService.accessibilitySettingsURLString)?.scheme == "x-apple.systempreferences")
         #expect(URL(string: PermissionService.automationSettingsURLString)?.scheme == "x-apple.systempreferences")
     }
+
+    @Test("FinderService.parseWindowSnapshots parses valid lines and ignores malformed lines")
+    func finderWindowSnapshotParsing() {
+        #expect(FinderService.parseWindowSnapshots("") == [])
+        let raw = """
+        101|false
+        102 | TRUE
+        invalid
+        103|maybe
+        
+        104|False
+        """
+        #expect(
+            FinderService.parseWindowSnapshots(raw) == [
+                FinderWindowSnapshot(id: 101, isCollapsed: false),
+                FinderWindowSnapshot(id: 102, isCollapsed: true),
+                FinderWindowSnapshot(id: 104, isCollapsed: false),
+            ]
+        )
+    }
+
+    @Test("FinderService.decideAction handles mode, dual-display, spaces, minimized, and hidden states")
+    func finderOpenActionDecision() {
+        let display0: CGDirectDisplayID = 100
+        let display1: CGDirectDisplayID = 200
+        let space0: UInt64 = 1
+        let space1: UInt64 = 108
+        let space1Other: UInt64 = 109
+
+        let windows = [
+            FinderWindowSnapshot(id: 10, isCollapsed: false),
+            FinderWindowSnapshot(id: 20, isCollapsed: true),
+            FinderWindowSnapshot(id: 30, isCollapsed: false),
+        ]
+
+        // .newWindow always creates a new window
+        #expect(
+            FinderService.decideAction(
+                mode: .newWindow,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: windows,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [10: display0, 30: display0],
+                    allWindowDisplays: [10: display0, 20: display0, 30: display0],
+                    windowSpaceIDs: [10: [space0], 20: [space0], 30: [space0]]
+                ),
+                isFinderHidden: false
+            ) == .createNewWindow
+        )
+
+        // Empty windows list creates a new window
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: false,
+                windows: [],
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [:],
+                    windowSpaceIDs: [:]
+                ),
+                isFinderHidden: false
+            ) == .createNewWindow
+        )
+
+        // Prefers first visible uncollapsed window on targetDisplay
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: windows,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [10: display1, 30: display0],
+                    allWindowDisplays: [10: display1, 20: display1, 30: display0],
+                    windowSpaceIDs: [10: [space1], 20: [space1], 30: [space0]]
+                ),
+                isFinderHidden: false
+            ) == .reuseWindow(id: 30, needsUncollapse: false)
+        )
+
+        // Dual-display on-screen: visible Finder window on display1 while user is on display0
+        let onOtherDisplayOnly = [
+            FinderWindowSnapshot(id: 40, isCollapsed: false),
+            FinderWindowSnapshot(id: 50, isCollapsed: false),
+        ]
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: onOtherDisplayOnly,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [40: display1, 50: display1],
+                    allWindowDisplays: [40: display1, 50: display1],
+                    windowSpaceIDs: [40: [space1], 50: [space1]]
+                ),
+                isFinderHidden: false
+            ) == .createNewWindow
+        )
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: false,
+                windows: onOtherDisplayOnly,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [40: display1, 50: display1],
+                    allWindowDisplays: [40: display1, 50: display1],
+                    windowSpaceIDs: [40: [space1], 50: [space1]]
+                ),
+                isFinderHidden: false
+            ) == .reuseWindow(id: 40, needsUncollapse: false)
+        )
+
+        // Dual-display minimized: minimized window on display1 while user is on display0 (by Space ID and by display fallback)
+        let minimizedOnOtherDisplay = [FinderWindowSnapshot(id: 21, isCollapsed: true)]
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: minimizedOnOtherDisplay,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [21: display1],
+                    windowSpaceIDs: [21: [space1]]
+                ),
+                isFinderHidden: false
+            ) == .createNewWindow
+        )
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: minimizedOnOtherDisplay,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [21: display1],
+                    windowSpaceIDs: [:]
+                ),
+                isFinderHidden: false
+            ) == .createNewWindow
+        )
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: false,
+                windows: minimizedOnOtherDisplay,
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [21: display1],
+                    windowSpaceIDs: [21: [space1]]
+                ),
+                isFinderHidden: false
+            ) == .reuseWindow(id: 21, needsUncollapse: true)
+        )
+
+        // Minimized window in current display and Space is reused and uncollapsed
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: [FinderWindowSnapshot(id: 22, isCollapsed: true)],
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [22: display0],
+                    windowSpaceIDs: [22: [space0]]
+                ),
+                isFinderHidden: false
+            ) == .reuseWindow(id: 22, needsUncollapse: true)
+        )
+
+        // Same-display different Space (visible and minimized on space1 while user is on space1Other)
+        let otherSpaceSameDisplay = [
+            FinderWindowSnapshot(id: 41, isCollapsed: false),
+            FinderWindowSnapshot(id: 42, isCollapsed: true),
+        ]
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: otherSpaceSameDisplay,
+                context: FinderDisplayContext(
+                    targetDisplayID: display1,
+                    targetSpaceID: space1Other,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [41: display1, 42: display1],
+                    windowSpaceIDs: [41: [space1], 42: [space1]]
+                ),
+                isFinderHidden: false
+            ) == .createNewWindow
+        )
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: false,
+                windows: otherSpaceSameDisplay,
+                context: FinderDisplayContext(
+                    targetDisplayID: display1,
+                    targetSpaceID: space1Other,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [41: display1, 42: display1],
+                    windowSpaceIDs: [41: [space1], 42: [space1]]
+                ),
+                isFinderHidden: false
+            ) == .reuseWindow(id: 41, needsUncollapse: false)
+        )
+
+        // Hidden Finder fallback respects newWindowWhenOnlyInOtherSpace and display/Space match
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: true,
+                windows: [FinderWindowSnapshot(id: 60, isCollapsed: true), FinderWindowSnapshot(id: 70, isCollapsed: false)],
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [60: display1, 70: display1],
+                    windowSpaceIDs: [60: [space1], 70: [space1]]
+                ),
+                isFinderHidden: true
+            ) == .createNewWindow
+        )
+        #expect(
+            FinderService.decideAction(
+                mode: .reuseWindowNewTab,
+                newWindowWhenOnlyInOtherSpace: false,
+                windows: [FinderWindowSnapshot(id: 60, isCollapsed: true), FinderWindowSnapshot(id: 70, isCollapsed: false)],
+                context: FinderDisplayContext(
+                    targetDisplayID: display0,
+                    targetSpaceID: space0,
+                    onScreenWindowDisplays: [:],
+                    allWindowDisplays: [60: display1, 70: display1],
+                    windowSpaceIDs: [60: [space1], 70: [space1]]
+                ),
+                isFinderHidden: true
+            ) == .reuseWindow(id: 70, needsUncollapse: false)
+        )
+    }
+
+    @Test("FinderService.parseCreatedWindowInfo and centeredBounds handle normal, negative, and oversized rects")
+    func finderCreatedWindowGeometry() {
+        let normal = FinderService.parseCreatedWindowInfo("3655|177, -914, 1211, -192")
+        #expect(normal?.id == 3655)
+        #expect(normal?.bounds == CGRect(x: 177, y: -914, width: 1034, height: 722))
+
+        #expect(FinderService.parseCreatedWindowInfo("invalid") == nil)
+        #expect(FinderService.parseCreatedWindowInfo("10|100,100,50,200") == nil)
+
+        let visible = CGRect(x: 0, y: 25, width: 1440, height: 813)
+        let centered = FinderService.centeredBounds(windowSize: CGSize(width: 1000, height: 600), in: visible)
+        #expect(centered == CGRect(x: 220, y: 132, width: 1000, height: 600))
+
+        let clamped = FinderService.centeredBounds(windowSize: CGSize(width: 1800, height: 1000), in: visible)
+        #expect(clamped == CGRect(x: 20, y: 45, width: 1400, height: 773))
+    }
+
+    @Test("AppSettings exposes expected Finder defaults")
+    func finderSettingsDefaults() {
+        #expect(AppSettings.defaultFinderOpenMode == .newWindow)
+        #expect(AppSettings.defaultFinderNewWindowWhenOnlyInOtherSpace == true)
+    }
 }

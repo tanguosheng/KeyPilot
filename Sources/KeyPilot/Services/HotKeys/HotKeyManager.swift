@@ -183,7 +183,7 @@ final class HotKeyManager {
 
         switch id {
         case .openFinder:
-            FinderService.openNewWindow()
+            FinderService.open()
         case .minimizeFrontWindow:
             MinimizeCascade.shared.request()
         case .toggleDesktop:
