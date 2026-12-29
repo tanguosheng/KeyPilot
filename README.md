@@ -71,13 +71,13 @@ KeyPilot/
 ./Scripts/build-pkg.sh   # → dist/KeyPilot-<版本>.pkg
 ```
 
-需要 Xcode 命令行工具。安装包的 postinstall 会为当前登录用户写入 LaunchAgent，并在升级时清理旧的辅助功能授权（ad-hoc 签名与二进制指纹绑定）。
+需要 Xcode 命令行工具。安装包的 postinstall 会为当前登录用户写入 LaunchAgent，并在升级时清理旧的辅助功能与自动化授权（ad-hoc 签名与二进制指纹绑定）。
 
 ## 安装与权限
 
 - 前往 [Releases](https://github.com/tanguosheng/KeyPilot/releases/latest) 页面下载最新的 `KeyPilot-<版本>.pkg`（推荐，自动安装到 `/Applications/KeyPilot.app` 并配置开机启动），或下载 `KeyPilot-<版本>.app.zip` 解压后拖入 `/Applications` 并自行创建 `~/Library/LaunchAgents/local.tgs.keypilot.plist`。
 - 首次运行需在「系统设置 › 隐私与安全性 › 辅助功能」勾选 KeyPilot；没有该权限时“打开访达”和“打开系统设置”仍可用，“最小化窗口”“显示桌面”和音乐快捷键不工作。
-- “打开访达”还需要“自动化 › 访达”权限；拒绝时会退化为打开或激活已有窗口。
+- “打开访达”还需要“自动化 › 访达”权限；拒绝时会退化为打开或激活已有窗口。未授权时可在「软件设置 › 系统权限」点击「前往设置」主动触发系统授权弹窗。
 - 应用为 ad-hoc 签名、未公证。在别的 Mac 上被 Gatekeeper 拦截时，右键 App 选择“打开”，或到「隐私与安全性」点“仍要打开”。
 - 重新构建后签名指纹会变化，辅助功能和自动化权限需要重新勾选。
 

@@ -421,7 +421,18 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
     }
 
     @objc private func openAutomationSettings() {
-        PermissionService.openAutomationSettings()
+        automationActionButton?.isEnabled = false
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = PermissionService.finderAutomationStatus(askUserIfNeeded: true)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.automationActionButton?.isEnabled = true
+                self.refreshPermissionStatuses()
+                if !status.isAuthorized {
+                    PermissionService.openAutomationSettings()
+                }
+            }
+        }
     }
 
     // MARK: - About Section

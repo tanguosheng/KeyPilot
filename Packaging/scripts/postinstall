@@ -65,6 +65,7 @@ for OLD_PLIST in "$LA_DIR"/*.plist; do
 
     launchctl asuser "$UID_NUM" launchctl bootout "gui/$UID_NUM/$OLD_LABEL" >/dev/null 2>&1 || true
     launchctl asuser "$UID_NUM" /usr/bin/tccutil reset Accessibility "$OLD_LABEL" >/dev/null 2>&1 || true
+    launchctl asuser "$UID_NUM" /usr/bin/tccutil reset AppleEvents "$OLD_LABEL" >/dev/null 2>&1 || true
     rm -f "$OLD_PLIST"
 done
 
@@ -103,10 +104,13 @@ chmod 644 "$PLIST"
 launchctl asuser "$UID_NUM" /usr/bin/pkill -f "$APP/Contents/MacOS/KeyPilot" >/dev/null 2>&1 || true
 launchctl asuser "$UID_NUM" /usr/bin/pkill -f "FinderHotKey.app/Contents/MacOS/FinderHotKey" >/dev/null 2>&1 || true
 
-# Start fresh: stop the old job, clear the stale grant (ad-hoc signatures bind
-# the permission to the binary's cdhash), then load the new agent.
+# Start fresh: stop the old job, clear the stale grants (ad-hoc signatures bind
+# permissions to the binary's cdhash), then load the new agent.
 launchctl asuser "$UID_NUM" launchctl bootout "gui/$UID_NUM/$LABEL" >/dev/null 2>&1 || true
 launchctl asuser "$UID_NUM" /usr/bin/tccutil reset Accessibility "$LABEL" >/dev/null 2>&1 || true
+launchctl asuser "$UID_NUM" /usr/bin/tccutil reset AppleEvents "$LABEL" >/dev/null 2>&1 || true
+launchctl asuser "$UID_NUM" /usr/bin/tccutil reset Accessibility "local.tgs.finderhotkey" >/dev/null 2>&1 || true
+launchctl asuser "$UID_NUM" /usr/bin/tccutil reset AppleEvents "local.tgs.finderhotkey" >/dev/null 2>&1 || true
 launchctl asuser "$UID_NUM" launchctl bootstrap "gui/$UID_NUM" "$PLIST" >/dev/null 2>&1 || true
 
 # Drop receipts from older package identifiers so only one record remains.

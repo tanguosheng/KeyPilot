@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-29
+
+### 修复
+- 修复升级或重装（ad-hoc 重签导致 cdhash 变化）后「自动化（访达）」授权记录失效且无法重新授权的问题：安装包 `postinstall` 脚本在重置辅助功能授权的同时新增 `AppleEvents` 授权重置，并清理旧标识 `local.tgs.finderhotkey` 残留的辅助功能与自动化授权记录。
+- 修复「软件设置 › 系统权限 › 自动化（访达）」中点击「前往设置」只会打开系统设置页面（该页面无添加入口）而无法出现 KeyPilot 授权条目的问题：现在会先以 `askUserIfNeeded: true` 主动触发系统授权弹窗，允许后自动刷新为已授权，仅在仍未授权时打开系统设置的「自动化」页面。
+
 ## [0.0.6] - 2026-12-17
 
 ### 新增
@@ -81,7 +87,8 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...v0.0.4
