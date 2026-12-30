@@ -4,13 +4,7 @@
 
 ## [Unreleased]
 
-## [0.0.7] - 2026-12-29
-
-### 修复
-- 修复升级或重装（ad-hoc 重签导致 cdhash 变化）后「自动化（访达）」授权记录失效且无法重新授权的问题：安装包 `postinstall` 脚本在重置辅助功能授权的同时新增 `AppleEvents` 授权重置，并清理旧标识 `local.tgs.finderhotkey` 残留的辅助功能与自动化授权记录。
-- 修复「软件设置 › 系统权限 › 自动化（访达）」中点击「前往设置」只会打开系统设置页面（该页面无添加入口）而无法出现 KeyPilot 授权条目的问题：现在会先以 `askUserIfNeeded: true` 主动触发系统授权弹窗，允许后自动刷新为已授权，仅在仍未授权时打开系统设置的「自动化」页面。
-
-## [0.0.6] - 2026-12-17
+## [0.0.6] - 2026-12-30
 
 ### 新增
 - 「窗口与系统 › 打开访达」新增「打开方式」配置，支持在「每次新建窗口」（默认）与「恢复旧窗口并新建标签页」之间切换：后者会将当前屏幕/桌面空间已有的后台、隐藏或最小化访达窗口恢复到前台，并通过辅助功能触发访达菜单栏「新建标签页」（`⌘T`）后定位到目标目录，不依赖 macOS 全局标签页偏好设置。
@@ -21,6 +15,8 @@
 - 修复单修饰键（如 `⌘` / `⌥`）长按触发应用圆盘期间，快速按下组合键（如 `⌘C`、`⌘V`、`⌥Space`）时未能取消导致圆盘仍会弹出的问题：将单修饰键监听合并为单个常驻 `CGEventTap` 并补充 `.keyUp` 监听以消除动态启用竞态；在按键与修饰键状态校验中同时检查 `.combinedSessionState` 与 `.hidSystemState`，并将长按期间的硬件按键轮询间隔收紧至 `10ms`。
 - 修复长按单修饰键期间触发 KeyPilot 自身全局快捷键（如 `⌘E`、`⌘D`、`⌥G` 或自定义应用快捷键）时未联动取消圆盘长按的问题。
 - 新增 `RadialModifierHoldState` 单元测试覆盖长按期间按下并松开组合键后保持取消状态的场景。
+- 修复升级或重装（ad-hoc 重签导致 cdhash 变化）后「自动化（访达）」授权记录失效且无法重新授权的问题：安装包 `postinstall` 脚本在重置辅助功能授权的同时新增 `AppleEvents` 授权重置，并清理旧标识 `local.tgs.finderhotkey` 残留的辅助功能与自动化授权记录。
+- 修复「软件设置 › 系统权限 › 自动化（访达）」中点击「前往设置」只会打开系统设置页面（该页面无添加入口）而无法出现 KeyPilot 授权条目的问题：现在会先以 `askUserIfNeeded: true` 主动触发系统授权弹窗，允许后自动刷新为已授权，仅在仍未授权时打开系统设置的「自动化」页面。
 
 ## [0.0.5] - 2026-12-09
 
@@ -87,8 +83,7 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.7...HEAD
-[0.0.7]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...v0.0.7
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...HEAD
 [0.0.6]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...v0.0.4

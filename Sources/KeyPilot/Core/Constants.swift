@@ -27,7 +27,7 @@ enum AppMetadata {
            !version.isEmpty {
             return version
         }
-        return "0.0.7"
+        return "0.0.6"
     }
 
     static var githubRepoURL: URL? {
