@@ -5,18 +5,24 @@ final class StatusBarController: NSObject {
     private let onOpenAbout: () -> Void
     private let isHotKeysPaused: () -> Bool
     private let onTogglePauseHotKeys: () -> Void
+    private let availableUpdateVersion: () -> String?
+    private let onOpenUpdate: () -> Void
     private var statusItem: NSStatusItem?
 
     init(
         onOpenSettings: @escaping () -> Void,
         onOpenAbout: @escaping () -> Void,
         isHotKeysPaused: @escaping () -> Bool,
-        onTogglePauseHotKeys: @escaping () -> Void
+        onTogglePauseHotKeys: @escaping () -> Void,
+        availableUpdateVersion: @escaping () -> String?,
+        onOpenUpdate: @escaping () -> Void
     ) {
         self.onOpenSettings = onOpenSettings
         self.onOpenAbout = onOpenAbout
         self.isHotKeysPaused = isHotKeysPaused
         self.onTogglePauseHotKeys = onTogglePauseHotKeys
+        self.availableUpdateVersion = availableUpdateVersion
+        self.onOpenUpdate = onOpenUpdate
         super.init()
         setVisible(AppSettings.showsStatusBarIcon)
     }
@@ -77,6 +83,17 @@ final class StatusBarController: NSObject {
         menu.addItem(pauseItem)
         menu.addItem(.separator())
 
+        if let version = availableUpdateVersion() {
+            let updateItem = NSMenuItem(
+                title: "发现新版本 v\(version)…",
+                action: #selector(openUpdate),
+                keyEquivalent: ""
+            )
+            updateItem.target = self
+            menu.addItem(updateItem)
+            menu.addItem(.separator())
+        }
+
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
         settingsItem.target = self
         menu.addItem(settingsItem)
@@ -96,6 +113,7 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func togglePauseHotKeys() { onTogglePauseHotKeys() }
+    @objc private func openUpdate() { onOpenUpdate() }
     @objc private func openSettings() { onOpenSettings() }
     @objc private func openAbout() { onOpenAbout() }
     @objc private func quit() { NSApp.terminate(nil) }

@@ -21,13 +21,16 @@ enum AppMetadata {
     static let licenseName = "MIT License"
     static let githubRepoURLString = "https://github.com/tanguosheng/KeyPilot"
     static let githubIssuesURLString = "https://github.com/tanguosheng/KeyPilot/issues"
+    /// Atom feed of published releases; unlike api.github.com it is not subject
+    /// to the 60 requests/hour anonymous rate limit.
+    static let githubReleasesFeedURLString = "https://github.com/tanguosheng/KeyPilot/releases.atom"
 
     static var versionString: String {
         if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
            !version.isEmpty {
             return version
         }
-        return "0.0.6"
+        return "0.0.7"
     }
 
     static var githubRepoURL: URL? {

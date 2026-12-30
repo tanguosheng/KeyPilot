@@ -24,6 +24,8 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
     private var automationStatusLabel: NSTextField?
     private var automationActionButton: NSButton?
     private var copyEmailButton: NSButton?
+    private var autoCheckUpdateCheckbox: NSButton?
+    private var checkUpdateButton: NSButton?
     private var copyEmailGeneration = 0
     private var appActiveObserver: NSObjectProtocol?
     private var permissionCheckGeneration = 0
@@ -112,6 +114,7 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         toastBackgroundWell?.color = AppSettings.toastBackgroundColor
         toastTextWell?.color = AppSettings.toastTextColor
         statusIconCheckbox?.state = AppSettings.showsStatusBarIcon ? .on : .off
+        autoCheckUpdateCheckbox?.state = AppSettings.autoCheckUpdates ? .on : .off
         updateToastControlsEnabled()
         refreshPermissionStatuses()
     }
@@ -123,6 +126,7 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         toastBackgroundWell?.color = AppSettings.defaultToastBackgroundColor
         toastTextWell?.color = AppSettings.defaultToastTextColor
         statusIconCheckbox?.state = .on
+        autoCheckUpdateCheckbox?.state = .on
         updateToastControlsEnabled()
     }
 
@@ -148,6 +152,8 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         }
         let showsIcon = statusIconCheckbox.map { $0.state == .on } ?? AppSettings.showsStatusBarIcon
         AppSettings.setShowsStatusBarIcon(showsIcon)
+        let autoCheck = autoCheckUpdateCheckbox.map { $0.state == .on } ?? AppSettings.autoCheckUpdates
+        AppSettings.setAutoCheckUpdates(autoCheck)
     }
 
     func controlTextDidChange(_ obj: Notification) {
@@ -528,7 +534,41 @@ final class GeneralSettingsTab: NSObject, SettingsTabPage, NSTextFieldDelegate {
         actionsRow.alignment = .centerY
         actionsRow.spacing = 8
 
-        return SettingsUI.makeSection("关于", rows: [infoRow, actionsRow])
+        let autoCheckCheckbox = NSButton(
+            checkboxWithTitle: "自动检查更新",
+            target: self,
+            action: #selector(toggleAutoCheckUpdates(_:))
+        )
+        autoCheckCheckbox.state = AppSettings.autoCheckUpdates ? .on : .off
+        autoCheckCheckbox.toolTip = "启动后及之后每 24 小时自动检查 GitHub Releases，发现新版本时提醒"
+        autoCheckUpdateCheckbox = autoCheckCheckbox
+
+        let checkButton = NSButton(title: "检查更新", target: self, action: #selector(checkForUpdatesClicked))
+        checkButton.bezelStyle = .rounded
+        checkButton.controlSize = .small
+        checkButton.toolTip = "立即检查是否有新版本"
+        checkUpdateButton = checkButton
+
+        let updateRow = NSStackView(views: [autoCheckCheckbox, SettingsUI.trailingSpacer(), checkButton])
+        updateRow.orientation = .horizontal
+        updateRow.alignment = .centerY
+        updateRow.spacing = 8
+
+        return SettingsUI.makeSection("关于", rows: [infoRow, updateRow, actionsRow])
+    }
+
+    @objc private func toggleAutoCheckUpdates(_ sender: NSButton) {
+        delegate?.tabDidMarkChanged()
+    }
+
+    @objc private func checkForUpdatesClicked() {
+        guard let button = checkUpdateButton, button.isEnabled else { return }
+        button.isEnabled = false
+        button.title = "检查中…"
+        UpdateController.shared.checkManually(presentingWindow: button.window) { [weak button] in
+            button?.title = "检查更新"
+            button?.isEnabled = true
+        }
     }
 
     private func makeLinkButton(title: String, toolTip: String, action: Selector) -> NSButton {

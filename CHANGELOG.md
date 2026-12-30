@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-30
+
+### 新增
+- 新增更新提醒与一键自动安装更新功能：
+  - 「软件设置 › 关于」新增「检查更新」按钮与「自动检查更新」开关（默认开启）：启动后约 8 秒及之后每 24 小时读取 GitHub Releases Atom 源（通过 `If-None-Match`/304 复用缓存，不受 GitHub API 匿名限流影响），发现新版本时弹窗展示更新说明摘要（最多 5 行 / 320 字，超出时可通过「查看完整更新说明」打开 GitHub 发布页），并提供「立即更新」「稍后提醒」「跳过此版本」选项；存在可用更新时菜单栏右键菜单显示「发现新版本 vX…」入口。
+  - 点击「立即更新」后下载对应版本 `KeyPilot-<版本>.pkg` 与 `SHA256SUMS.txt`，使用 SHA-256 校验安装包后经系统管理员授权调用 `installer` 安装；安装前检查 `/Applications/KeyPilot.app` 现有版本（高于更新包时直接提示并中止），安装后校验实际安装版本，避免系统安装器跳过安装时误报成功；安装包 `postinstall` 重置权限并自动拉起新版本，临时文件自动清理；安装完成后需重新授予辅助功能与访达自动化权限（与手动安装一致）。
+  - 新增 `SemanticVersion` 比较、Atom feed 解析、更新说明 HTML 转纯文本、校验和解析、安装版本校验与 AppleScript 引号转义等单元测试。
+
 ## [0.0.6] - 2026-12-30
 
 ### 新增
@@ -83,7 +91,8 @@
 - 支持快捷键触发时的屏幕中央悬浮提示卡片（可自定义开关、停留/淡出时间与配色）及菜单栏图标显示开关。
 - 支持通用二进制（Apple Silicon + Intel）构建、`.pkg` 安装包打包与 LaunchAgent 开机自启。
 
-[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/tanguosheng/KeyPilot/compare/v0.0.3...v0.0.4

@@ -17,6 +17,12 @@ final class AppCoordinator {
         },
         onTogglePauseHotKeys: { [weak self] in
             self?.togglePauseHotKeys()
+        },
+        availableUpdateVersion: {
+            UpdateController.shared.availableVersion
+        },
+        onOpenUpdate: {
+            UpdateController.shared.presentAvailableUpdateFromStatusBar()
         }
     )
 
@@ -63,6 +69,7 @@ final class AppCoordinator {
 
         HotKeyManager.shared.installHandler()
         ActivationUnminimizer.shared.start()
+        UpdateController.shared.start()
 
         let failures = HotKeyManager.shared.applyHotKeys()
         _ = PermissionService.isAccessibilityTrusted(prompt: true)

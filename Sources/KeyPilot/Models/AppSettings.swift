@@ -30,6 +30,10 @@ enum AppSettings {
         static let radialPositionMode = "radial.positionMode"
         static let radialBackgroundColor = "radial.backgroundColor"
         static let radialHoldDelay = "radial.holdDelayMilliseconds"
+        static let autoCheckUpdates = "update.autoCheck"
+        static let skippedUpdateVersion = "update.skippedVersion"
+        static let updateETag = "update.etag"
+        static let updateCachedRelease = "update.cachedRelease"
     }
 
     static let defaultFinderOpenMode: FinderOpenMode = .newWindow
@@ -44,6 +48,7 @@ enum AppSettings {
 
     static let defaultRadialBackgroundColor = NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.22)
     static let defaultRadialHoldDelayMilliseconds = 250
+    static let defaultAutoCheckUpdates = true
 
     // MARK: - General
 
@@ -186,6 +191,52 @@ enum AppSettings {
 
     static func setRadialHoldDelayMilliseconds(_ value: Int) {
         UserDefaults.standard.set(min(2000, max(0, value)), forKey: Keys.radialHoldDelay)
+    }
+
+    // MARK: - Updates
+
+    static var autoCheckUpdates: Bool {
+        boolValue(forKey: Keys.autoCheckUpdates, default: defaultAutoCheckUpdates)
+    }
+
+    static func setAutoCheckUpdates(_ enabled: Bool) {
+        UserDefaults.standard.set(enabled, forKey: Keys.autoCheckUpdates)
+    }
+
+    static var skippedUpdateVersion: String? {
+        UserDefaults.standard.string(forKey: Keys.skippedUpdateVersion)
+    }
+
+    static func setSkippedUpdateVersion(_ version: String?) {
+        if let version {
+            UserDefaults.standard.set(version, forKey: Keys.skippedUpdateVersion)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Keys.skippedUpdateVersion)
+        }
+    }
+
+    static var updateETag: String? {
+        UserDefaults.standard.string(forKey: Keys.updateETag)
+    }
+
+    static func setUpdateETag(_ etag: String?) {
+        if let etag {
+            UserDefaults.standard.set(etag, forKey: Keys.updateETag)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Keys.updateETag)
+        }
+    }
+
+    static var updateCachedReleaseJSON: Data? {
+        UserDefaults.standard.data(forKey: Keys.updateCachedRelease)
+    }
+
+    static func setUpdateCachedReleaseJSON(_ data: Data?) {
+        if let data {
+            UserDefaults.standard.set(data, forKey: Keys.updateCachedRelease)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Keys.updateCachedRelease)
+        }
     }
 
     // MARK: - UserDefaults Helpers
